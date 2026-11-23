@@ -11,12 +11,12 @@ import org.apache.pekko.util.{ByteString, Timeout}
 import cats.implicits._
 
 import com.thatdot.common.logging.Log.LazySafeLogging
+import com.thatdot.quine.QuineCoreBuildInfo
 import com.thatdot.quine.app.config.BaseConfig
 import com.thatdot.quine.graph.{BaseGraph, InMemoryNodeLimit}
 import com.thatdot.quine.model.Milliseconds
 import com.thatdot.quine.persistor.PersistenceAgent
 import com.thatdot.quine.routes._
-import com.thatdot.quine.{BuildInfo => QuineBuildInfo}
 
 trait AdministrationRoutesState {
   def shutdown()(implicit ec: ExecutionContext): Future[Unit]
@@ -102,13 +102,13 @@ trait AdministrationRoutesImpl
   val quineApp: AdministrationRoutesState
 
   private val buildInfoRoute = buildInfo.implementedBy { _ =>
-    val gitCommit: Option[String] = QuineBuildInfo.gitHeadCommit
-      .map(_ + (if (QuineBuildInfo.gitUncommittedChanges) "-DIRTY" else ""))
+    val gitCommit: Option[String] = QuineCoreBuildInfo.gitHeadCommit
+      .map(_ + (if (QuineCoreBuildInfo.gitUncommittedChanges) "-DIRTY" else ""))
     QuineInfo(
       version,
       gitCommit,
-      QuineBuildInfo.gitHeadCommitDate,
-      QuineBuildInfo.javaVmName + " " + QuineBuildInfo.javaVersion + " (" + QuineBuildInfo.javaVendor + ")",
+      QuineCoreBuildInfo.gitHeadCommitDate,
+      QuineCoreBuildInfo.javaVmName + " " + QuineCoreBuildInfo.javaVersion + " (" + QuineCoreBuildInfo.javaVendor + ")",
       PersistenceAgent.CurrentVersion.shortString,
     )
   }

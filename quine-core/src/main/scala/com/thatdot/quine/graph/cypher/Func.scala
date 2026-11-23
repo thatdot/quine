@@ -110,7 +110,7 @@ object Func {
   case object Acos extends BuiltinFunc(
     name = "acos",
     isPure = true,
-    description = "arcosine (in radians) of a number",
+    description = "arccosine (in radians) of a number",
     signature = "(NUMBER?) :: FLOAT?"
   ) {
     override def call(args: Vector[Value])(implicit idp: QuineIdProvider, logConfig: LogConfig): Value =
@@ -496,7 +496,7 @@ object Func {
     name = "range",
     isPure = true,
     description = "construct a list of integers representing a range",
-    signature = "(start :: INTEGER, end :: INTEGER, step :: INTEGER?) :: LIST? OF INTEGER?"
+    signature = "(start :: INTEGER, end :: INTEGER [, step :: INTEGER ]) :: LIST? OF INTEGER?"
   ) {
     override def call(args: Vector[Value])(implicit idp: QuineIdProvider, logConfig: LogConfig): Value =
       args match {
@@ -699,7 +699,7 @@ object Func {
     name = "substring",
     isPure = true,
     description = "substring of the original string, beginning with a 0-based index start and length",
-    signature = "(original :: STRING?, start :: INTEGER? [, end :: INTEGER? ]) :: STRING?"
+    signature = "(original :: STRING?, start :: INTEGER? [, length :: INTEGER? ]) :: STRING?"
   ) {
     override def call(args: Vector[Value])(implicit idp: QuineIdProvider, logConfig: LogConfig): Value =
       args match {
@@ -860,7 +860,7 @@ object Func {
   case object Trim extends BuiltinFunc(
     name = "trim",
     isPure = true,
-    description = "removing leading and trailing whitespace from a string",
+    description = "original string with leading and trailing whitespace removed",
     signature = "(STRING?) :: STRING?"
   ) {
     override def call(args: Vector[Value])(implicit idp: QuineIdProvider, logConfig: LogConfig): Value =

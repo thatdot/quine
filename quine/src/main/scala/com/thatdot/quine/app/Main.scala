@@ -60,7 +60,7 @@ object Main extends App with LazySafeLogging {
   // Warn if character encoding is unexpected
   if (Charset.defaultCharset != StandardCharsets.UTF_8) {
     statusLines.warn(
-      log"System character encoding is ${Safe(Charset.defaultCharset)} - did you mean to specify -Dfile.encoding=UTF-8?",
+      safe"System character encoding is ${Safe(Charset.defaultCharset)} - did you mean to specify -Dfile.encoding=UTF-8?",
     )
   }
 
@@ -68,7 +68,7 @@ object Main extends App with LazySafeLogging {
   // On any failure, print messages and terminate process.
   val cmdArgs: CmdArgs = CmdArgs(args) match {
     case Right(cmdArgs) if cmdArgs.printVersion =>
-      Console.err.println(s"Quine universal program version ${BuildInfo.version}")
+      Console.err.println(s"Quine universal program version ${QuineBuildInfo.version}")
       sys.exit(0)
     case Right(cmdArgs) => cmdArgs
     case Left(message) =>
@@ -112,7 +112,7 @@ object Main extends App with LazySafeLogging {
         tempDataFile.deleteOnExit()
       } else {
         // Only print the data file name when NOT DELETING the temporary file
-        statusLines.info(log"Using data path ${Safe(tempDataFile.getAbsolutePath)}")
+        statusLines.info(safe"Using data path ${Safe(tempDataFile.getAbsolutePath)}")
       }
       withWebserverOverrides.copy(
         store = PersistenceAgentType.RocksDb(
@@ -124,8 +124,8 @@ object Main extends App with LazySafeLogging {
   implicit protected def logConfig: LogConfig = config.logConfig
 
   // Optionally print a message on startup
-  if (BuildInfo.startupMessage.nonEmpty) {
-    statusLines.warn(log"${Safe(BuildInfo.startupMessage)}")
+  if (QuineBuildInfo.startupMessage.nonEmpty) {
+    statusLines.warn(log"${Safe(QuineBuildInfo.startupMessage)}")
   }
 
   logger.info {
@@ -136,7 +136,7 @@ object Main extends App with LazySafeLogging {
         NumberFormat.getInstance.format(maxGigaBytes) + "GiB max heap size"
     }
     val numCores = NumberFormat.getInstance.format(sys.runtime.availableProcessors.toLong)
-    safe"Running ${Safe(BuildInfo.version)} with ${Safe(numCores)} available cores and ${Safe(maxHeapSize)}."
+    safe"Running ${Safe(QuineBuildInfo.version)} with ${Safe(numCores)} available cores and ${Safe(maxHeapSize)}."
   }
 
   if (config.dumpConfig) {
@@ -293,21 +293,19 @@ object Main extends App with LazySafeLogging {
 
   statusLines.info(log"Graph is ready")
 
+  // The externally-advertised base URL — only set when the operator has explicitly configured
+  // `webserver-advertise`. Used for OpenAPI `servers[]` and OIDC `redirect_uri` construction.
+  // When unset, those surfaces fall back to relative paths / request-derived values, which work
+  // correctly behind LoadBalancers, ingress, port-forwarding, etc.
+  val advertisedBaseUrl: Option[URL] = config.webserverAdvertise.map(_.url(config.webserver.protocol))
+
   // Determine the bind address and resolvable URL for the web server, if enabled.
   // The resolvable URL is used for *local* presentation (startup log, recipe status URL printed to stdout):
   // when no advertise URL is configured, it falls back to the bind authority — fine for "click here on the
   // local machine" but NOT a meaningful externally-reachable URL.
   val bindAndResolvableAddresses: Option[(WebServerBindConfig, URL)] = Option.when(config.webserver.enabled) {
-    config.webserver -> config.webserverAdvertise.fold(config.webserver.guessResolvableUrl)(
-      _.url(config.webserver.protocol),
-    )
+    config.webserver -> advertisedBaseUrl.getOrElse(config.webserver.guessResolvableUrl)
   }
-  // The externally-advertised base URL — only set when the operator has explicitly configured
-  // `webserver-advertise`. Used for OpenAPI `servers[]` and OIDC `redirect_uri` construction.
-  // When unset, those surfaces fall back to relative paths / request-derived values, which work
-  // correctly behind LoadBalancers, ingress, port-forwarding, etc.
-  val advertisedBaseUrl: Option[URL] =
-    config.webserverAdvertise.map(advertise => advertise.url(advertise.resolveScheme(config.webserver.protocol)))
 
   var recipeInterpreterTask: Option[Cancellable] = recipe.map {
     case Recipe.V1(r) =>
@@ -349,7 +347,6 @@ object Main extends App with LazySafeLogging {
         case Success(binding) =>
           binding.addToCoordinatedShutdown(hardTerminationDeadline = 30.seconds)
           statusLines.info(log"Quine web server available at ${Safe(resolvableUrl.toString)}")
-          statusLines.info(log"Default API version: ${Safe(config.defaultApiVersion)}")
           quineApp.notifyWebServerStarted()
         case Failure(_) => // pekko will have logged a stacktrace to the debug logger
       }(ec)

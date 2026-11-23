@@ -83,8 +83,14 @@ final case class WebserverAdvertiseConfig(
   path: Option[String] = None,
   useTls: Option[Boolean] = None,
 ) {
-  def url(protocol: String): URL =
-    new URL(protocol, address.asString, port.asInt, path.getOrElse(""))
+
+  /** The advertised URL. Its scheme is the one [[resolveScheme]] picks, so the startup banner, the recipe status URL
+    * and the API all show the same URL.
+    *
+    * @param bindProtocol the scheme the server itself serves (`webserver.use-tls`), used unless `useTls` is set
+    */
+  def url(bindProtocol: String): URL =
+    new URL(resolveScheme(bindProtocol), address.asString, port.asInt, path.getOrElse(""))
 
   /** Resolves the scheme for the advertised URL.
     *

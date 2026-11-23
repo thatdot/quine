@@ -7,7 +7,6 @@ import org.apache.pekko.stream.scaladsl._
 import org.apache.pekko.util.{ByteString, ByteStringBuilder, Timeout}
 
 import com.thatdot.common.logging.Log.{LazySafeLogging, LogConfig, Safe, SafeLoggableInterpolator}
-import com.thatdot.quine.BuildInfo
 import com.thatdot.quine.compiler.cypher
 import com.thatdot.quine.exceptions.ExternalServiceException
 import com.thatdot.quine.graph.cypher._
@@ -46,13 +45,18 @@ object Protocol extends LazySafeLogging {
       response: Source[ProtocolMessage, NotUsed] = Source.empty,
       resultsQueue: Source[Record, NotUsed] = Source.empty,
     )
-    case object Uninitialized extends State {
+
+    /** The connection has not yet received its `INIT` message.
+      *
+      * @param serverVersion version of the product serving this connection, which is reported to the client
+      */
+    final case class Uninitialized(serverVersion: String) extends State {
       override def handleMessage(implicit graph: CypherOpsGraph, timeout: Timeout, logConfig: LogConfig): Handler = {
 
         // TODO: actual authentication
         case (Init(_, _), _) => // in the Uninitialized state, there cannot be a results buffer
           // This is so that `cypher-shell` can work
-          val version = "Neo4j/" + BuildInfo.version.replaceAll("\\+[0-9]{8}-DIRTY$", "")
+          val version = "Neo4j/" + serverVersion.replaceAll("\\+[0-9]{8}-DIRTY$", "")
           HandlerResult(
             State.Ready,
             Success(
@@ -215,13 +219,16 @@ object Protocol extends LazySafeLogging {
     *
     * Bytes coming from the client are expected to be routed into the flow and
     * the server's responses will be coming out of the flow.
+    *
+    * @param serverVersion version of the product serving the connection, which is reported to the client
     */
-  def bolt(implicit
+  def bolt(serverVersion: String)(implicit
     graph: CypherOpsGraph,
     timeout: Timeout,
     logConfig: LogConfig,
   ): Flow[ByteString, ByteString, NotUsed] =
-    Protocol.handleMessages
+    Protocol
+      .handleMessages(serverVersion)
       .join(Protocol.protocolMessageSerialization(graph.idProvider))
       .join(Protocol.messageTransferEncoding)
       .join(Protocol.handshake)
@@ -351,20 +358,20 @@ object Protocol extends LazySafeLogging {
     )
   }
 
-  def handleMessages(implicit
+  def handleMessages(serverVersion: String)(implicit
     graph: CypherOpsGraph,
     timeout: Timeout,
     logConfig: LogConfig,
   ): Flow[ProtocolMessage, ProtocolMessage, NotUsed] =
-    handleMessagesToSources(graph, timeout, logConfig).flatMapConcat(identity)
+    handleMessagesToSources(serverVersion)(graph, timeout, logConfig).flatMapConcat(identity)
 
-  def handleMessagesToSources(implicit
+  def handleMessagesToSources(serverVersion: String)(implicit
     graph: CypherOpsGraph,
     timeout: Timeout,
     logConfig: LogConfig,
   ): Flow[ProtocolMessage, Source[ProtocolMessage, NotUsed], NotUsed] =
     Flow[ProtocolMessage].statefulMapConcat { () =>
-      var connectionState: State = State.Uninitialized
+      var connectionState: State = State.Uninitialized(serverVersion)
 
       var queryResults: Source[Record, NotUsed] = Source.empty
 

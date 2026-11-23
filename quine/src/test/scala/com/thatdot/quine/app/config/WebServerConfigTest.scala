@@ -62,6 +62,14 @@ class WebServerConfigTest extends AnyFunSuite with should.Matchers {
     httpsUrl.toString shouldEqual "https://example.com:8080"
   }
 
+  test("WebserverAdvertiseConfig url uses the scheme useTls sets, not the bind protocol") {
+    val tlsOn = WebserverAdvertiseConfig(address = Host("example.com"), port = Port(8080), useTls = Some(true))
+    tlsOn.url("http").toString shouldEqual "https://example.com:8080"
+
+    val tlsOff = WebserverAdvertiseConfig(address = Host("example.com"), port = Port(8080), useTls = Some(false))
+    tlsOff.url("https").toString shouldEqual "http://example.com:8080"
+  }
+
   test("resolveScheme: useTls = Some(true) returns https regardless of fallback") {
     val config = WebserverAdvertiseConfig(
       address = Host("example.com"),

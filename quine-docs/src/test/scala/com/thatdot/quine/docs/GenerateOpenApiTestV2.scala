@@ -5,7 +5,7 @@ import scala.reflect.runtime.universe._
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 
-import com.thatdot.quine.app.BuildInfo
+import com.thatdot.quine.app.QuineBuildInfo
 
 class GenerateOpenApiTestV2 extends AnyFunSuite with Matchers {
 
@@ -33,7 +33,7 @@ class GenerateOpenApiTestV2 extends AnyFunSuite with Matchers {
     val api = docs.api
 
     api.info.title shouldBe "Quine API"
-    api.info.version shouldBe BuildInfo.version
+    api.info.version shouldBe QuineBuildInfo.version
     api.paths.pathItems should not be empty
 
     val json = api.asJson

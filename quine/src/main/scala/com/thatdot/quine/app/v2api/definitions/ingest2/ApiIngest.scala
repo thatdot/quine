@@ -26,7 +26,15 @@ import com.thatdot.api.v2.codec.ThirdPartyCodecs.jdk.{charsetDecoder, charsetEnc
 import com.thatdot.api.v2.codec.ThirdPartyCodecs.scala.{finiteDurationDecoder, finiteDurationEncoder}
 import com.thatdot.api.v2.schema.ThirdPartySchemas.jdk.{charsetSchema, instantSchema}
 import com.thatdot.api.v2.schema.ThirdPartySchemas.scala.finiteDurationSchema
-import com.thatdot.api.v2.{AwsCredentials, AwsRegion, ProductSpecific, RatesSummary, ResourceName, SaslJaasConfig}
+import com.thatdot.api.v2.{
+  AwsCredentials,
+  AwsRegion,
+  ProductSpecific,
+  ProductVersion,
+  RatesSummary,
+  ResourceName,
+  SaslJaasConfig,
+}
 import com.thatdot.common.security.Secret
 import com.thatdot.quine.{routes => V1}
 
@@ -1315,6 +1323,8 @@ object ApiIngest {
 
   @title("WebSocket File Upload")
   @description("Streamed file upload via WebSocket protocol.")
+  // Only Novelty serves the upload WebSocket that feeds this source; elsewhere nothing could send it data.
+  @customise(ProductSpecific.only(ProductVersion.Novelty))
   final case class WebSocketFileUpload(
     @description("file format") format: IngestFormat.FileFormat,
   ) extends IngestSource

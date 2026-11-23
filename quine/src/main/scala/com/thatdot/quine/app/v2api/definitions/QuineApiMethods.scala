@@ -35,7 +35,7 @@ import com.thatdot.quine.app.v2api.definitions.outputs.QuineDestinationSteps
 import com.thatdot.quine.app.v2api.definitions.query.{standing => ApiStanding}
 import com.thatdot.quine.app.v2api.endpoints.V2AdministrationEndpointEntities
 import com.thatdot.quine.app.v2api.endpoints.V2AdministrationEndpointEntities.{TGraphHashCode, TQuineInfo}
-import com.thatdot.quine.app.{BaseApp, BuildInfo, SchemaCache}
+import com.thatdot.quine.app.{BaseApp, QuineBuildInfo, SchemaCache}
 import com.thatdot.quine.compiler.cypher
 import com.thatdot.quine.exceptions.NamespaceNotFoundException
 import com.thatdot.quine.graph.cypher.CypherException
@@ -53,7 +53,7 @@ import com.thatdot.quine.graph.{
 import com.thatdot.quine.model.Milliseconds
 import com.thatdot.quine.persistor.PersistenceAgent
 import com.thatdot.quine.util.StringInput.filenameOrUrl
-import com.thatdot.quine.{BuildInfo => QuineBuildInfo, routes => V1}
+import com.thatdot.quine.{QuineCoreBuildInfo, routes => V1}
 
 object ApplicationApiMethods {
 
@@ -317,6 +317,10 @@ trait ApplicationApiMethods {
   val graph: BaseGraph with LiteralOpsGraph with CypherOpsGraph with StandingQueryOpsGraph
   val app: BaseApp with SchemaCache with QueryUiConfigurationState
   def productVersion: ProductVersion
+
+  /** Version of the product these methods serve. */
+  protected def version: String
+
   implicit def timeout: Timeout
   implicit val logConfig: LogConfig
   implicit def materializer: Materializer = graph.materializer
@@ -343,13 +347,13 @@ trait ApplicationApiMethods {
     }
 
   def buildInfo: TQuineInfo = {
-    val gitCommit: Option[String] = QuineBuildInfo.gitHeadCommit
-      .map(_ + (if (QuineBuildInfo.gitUncommittedChanges) "-DIRTY" else ""))
+    val gitCommit: Option[String] = QuineCoreBuildInfo.gitHeadCommit
+      .map(_ + (if (QuineCoreBuildInfo.gitUncommittedChanges) "-DIRTY" else ""))
     TQuineInfo(
-      BuildInfo.version,
+      version,
       gitCommit,
-      QuineBuildInfo.gitHeadCommitDate,
-      QuineBuildInfo.javaVmName + " " + QuineBuildInfo.javaVersion + " (" + QuineBuildInfo.javaVendor + ")",
+      QuineCoreBuildInfo.gitHeadCommitDate,
+      QuineCoreBuildInfo.javaVmName + " " + QuineCoreBuildInfo.javaVersion + " (" + QuineCoreBuildInfo.javaVendor + ")",
       javaRuntimeVersion = Runtime.version().toString,
       javaAvailableProcessors = sys.runtime.availableProcessors(),
       javaMaxMemory = sys.runtime.maxMemory(),
@@ -372,7 +376,7 @@ trait ApplicationApiMethods {
     // ── Host info ──
     val webserverConfig = config.systemConfigSummary.webserver
     val hostInfo = HostInfo(
-      version = BuildInfo.version,
+      version = version,
       address = webserverConfig.map(_.address).getOrElse("unknown"),
       port = webserverConfig.map(_.port).getOrElse(0),
       pid = ProcessHandle.current.pid(),
@@ -472,6 +476,8 @@ trait QuineApiMethods
     * served by a host that holds no position).
     */
   def defaultTargetMemberIdx: Option[Int]
+
+  override protected def version: String = QuineBuildInfo.version
 
   def tapBus: com.thatdot.quine.app.model.outputs2.query.standing.TapBus
 

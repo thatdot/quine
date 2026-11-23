@@ -70,10 +70,9 @@ lazy val `quine-core`: Project = project
   )
   .enablePlugins(BuildInfoPlugin, FlatcPlugin)
   .settings(
-    // Allow BuildInfo to be cached on `-DIRTY` versions, to avoid recompilation during development
-    buildInfoOptions := (if (git.gitUncommittedChanges.value) Seq() else Seq(BuildInfoOption.BuildTime)),
+    buildInfoPackage := "com.thatdot.quine",
+    buildInfoObject := "QuineCoreBuildInfo",
     buildInfoKeys := Seq[BuildInfoKey](
-      version,
       git.gitHeadCommit,
       git.gitUncommittedChanges,
       git.gitHeadCommitDate,
@@ -81,7 +80,6 @@ lazy val `quine-core`: Project = project
       BuildInfoKey.action("javaVendor")(scala.util.Properties.javaVendor),
       BuildInfoKey.action("javaVersion")(scala.util.Properties.javaVersion),
     ),
-    buildInfoPackage := "com.thatdot.quine",
   )
 
 // Quine Language - Cypher parser and language services
@@ -560,8 +558,9 @@ lazy val `quine`: Project = project
   .enablePlugins(BuildInfoPlugin, Packaging, Docker, Ecr)
   .settings(
     startupMessage := "",
-    buildInfoKeys := Seq[BuildInfoKey](version, startupMessage),
     buildInfoPackage := "com.thatdot.quine.app",
+    buildInfoObject := "QuineBuildInfo",
+    buildInfoKeys := Seq[BuildInfoKey](version, startupMessage),
   )
 
 lazy val `quine-docs`: Project = {

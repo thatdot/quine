@@ -129,8 +129,7 @@ object FunctionDocRegistry {
     FunctionDoc(
       name = "idFrom",
       signature = "idFrom(input :: ANY, ...) :: ANY",
-      description =
-        "Deterministically produces a node ID from any number of argument values. Like a consistent-hashing " +
+      description = "Deterministically produces a node ID from 1 to 16 argument values. Like a consistent-hashing " +
         "strategy, the same arguments always yield the same ID — but the result is always a valid ID in the " +
         "space of the configured ID provider (`long`, `uuid`, ...). Use it to locate or create the node " +
         "identified by your data without scanning the graph, e.g. " +
@@ -140,8 +139,8 @@ object FunctionDocRegistry {
     FunctionDoc(
       name = "locIdFrom",
       signature = "locIdFrom(positionIdx :: INTEGER, input :: ANY, ...) :: ANY",
-      description = "Generates a consistent ID from a hash of the `input` arguments, like `idFrom`, with the cluster " +
-        "member that will manage the ID chosen by the provided position index given the cluster topology. " +
+      description = "Generates a consistent ID from a hash of up to 15 `input` arguments, like `idFrom`, with the " +
+        "cluster member that will manage the ID chosen by the provided position index given the cluster topology. " +
         "Requires a position-aware ID provider (`quine.id.partitioned = true`).",
       docsUrl = functionsReference,
     ),
@@ -164,8 +163,7 @@ object FunctionDocRegistry {
     FunctionDoc(
       name = "hash",
       signature = "hash(input :: ANY, ...) :: INTEGER",
-      description =
-        "Hashes any number of argument values into a single integer. Unlike `idFrom`, the result is a plain " +
+      description = "Hashes up to 15 argument values into a single integer. Unlike `idFrom`, the result is a plain " +
         "integer rather than an ID in the configured ID provider's space.",
       docsUrl = functionsReference,
     ),
@@ -399,14 +397,14 @@ object FunctionDocRegistry {
       name = "coll.max",
       signature = "coll.max(value :: ANY, ...) :: ANY",
       description = "Computes the maximum value: of the elements of a single list argument, or of the arguments " +
-        "themselves when more than one is given.",
+        "themselves (up to 15) when more than one is given.",
       docsUrl = functionsReference,
     ),
     FunctionDoc(
       name = "coll.min",
       signature = "coll.min(value :: ANY, ...) :: ANY",
       description = "Computes the minimum value: of the elements of a single list argument, or of the arguments " +
-        "themselves when more than one is given.",
+        "themselves (up to 15) when more than one is given.",
       docsUrl = functionsReference,
     ),
     FunctionDoc(

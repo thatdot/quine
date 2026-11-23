@@ -1243,7 +1243,7 @@ final class QuineApp(
       val iq = testOnlyImproveQuine.getOrElse {
         new ImproveQuine(
           service = "Quine",
-          version = BuildInfo.version,
+          version = QuineBuildInfo.version,
           persistorSlug = graph.namespacePersistor.slug,
           getSources = () => getSources,
           getSinks = () => getSinks,

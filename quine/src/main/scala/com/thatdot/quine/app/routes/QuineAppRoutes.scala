@@ -17,7 +17,7 @@ import com.thatdot.common.quineid.QuineId
 import com.thatdot.quine.app.config.BaseConfig
 import com.thatdot.quine.app.routes.websocketquinepattern.WebSocketQuinePatternServer
 import com.thatdot.quine.app.v2api.{OssApiMethods, V2OssRoutes}
-import com.thatdot.quine.app.{BaseApp, BuildInfo, QuineApp}
+import com.thatdot.quine.app.{BaseApp, QuineApp, QuineBuildInfo}
 import com.thatdot.quine.graph._
 import com.thatdot.quine.gremlin.GremlinQueryRunner
 
@@ -65,7 +65,7 @@ class QuineAppRoutes(
 
   protected val webSocketQuinePatternServer = new WebSocketQuinePatternServer(system)
 
-  val version = BuildInfo.version
+  val version = QuineBuildInfo.version
   val gremlin: GremlinQueryRunner = GremlinQueryRunner(graph)(timeout)
 
   protected def bundlePrefix: String = "quine-browser-bundle"

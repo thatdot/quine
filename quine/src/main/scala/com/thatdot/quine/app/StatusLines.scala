@@ -5,7 +5,7 @@ import java.io.PrintStream
 import scala.collection.mutable
 import scala.concurrent.blocking
 
-import com.thatdot.common.logging.Log.{LogConfig, SafeInterpolator, SafeLogger}
+import com.thatdot.common.logging.Log.{LogConfig, OnlySafeStringInterpolator, SafeInterpolator, SafeLogger}
 class StatusLines(
   logger: SafeLogger,
   realtimeOutput: PrintStream,
@@ -15,6 +15,12 @@ class StatusLines(
     * @param message
     */
   def info(message: SafeInterpolator)(implicit logConfig: LogConfig): Unit = {
+    logger.info(message)
+    refreshStatusLines()
+  }
+
+  /** Logs an informational message that needs no log config, and refreshes the status lines display. */
+  def info(message: => OnlySafeStringInterpolator): Unit = {
     logger.info(message)
     refreshStatusLines()
   }
@@ -35,6 +41,12 @@ class StatusLines(
     refreshStatusLines()
   }
 
+  /** Logs a warning message that needs no log config, and refreshes the status lines display. */
+  def warn(message: => OnlySafeStringInterpolator): Unit = {
+    logger.warn(message)
+    refreshStatusLines()
+  }
+
   /** Logs an error message and refreshes the status lines display.
     * @param message
     */
@@ -48,6 +60,12 @@ class StatusLines(
     */
   def error(message: SafeInterpolator, t: Throwable)(implicit logConfig: LogConfig): Unit = {
     logger.error(message withException t)
+    refreshStatusLines()
+  }
+
+  /** Logs an error message that needs no log config, and refreshes the status lines display. */
+  def error(message: => OnlySafeStringInterpolator): Unit = {
+    logger.error(message)
     refreshStatusLines()
   }
 

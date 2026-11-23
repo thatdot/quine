@@ -37,7 +37,7 @@ class Bolt extends AnyFunSuite with Matchers with BeforeAndAfterAll {
   override def afterAll(): Unit =
     Await.result(graph.shutdown(), timeout.duration * 2L)
 
-  val flow: Flow[ByteString, ByteString, NotUsed] = Protocol.bolt
+  val flow: Flow[ByteString, ByteString, NotUsed] = Protocol.bolt("test-version")
 
   test("Handshake version negotiation should succeed when client offers v1") {
     val (pub, sub) =

@@ -212,6 +212,24 @@ class EndpointValidationSpec
     }
   }
 
+  "An ingest from a WebSocket file upload" should "fail with 400, since only Novelty serves the upload" in {
+    val config = Oss.QuineIngestConfiguration(
+      name = ResourceName.unsafeFromString("test-websocket-upload"),
+      source = Api.WebSocketFileUpload(format = Api.IngestFormat.FileFormat.Line),
+      query = "CREATE ($that)",
+    )
+    implicit val timeout: RouteTestTimeout = RouteTestTimeout(10.seconds.dilated)
+    post(s"$graphBaseUrl/ingests", config) ~> routes ~> check {
+      status.intValue() shouldEqual 400
+      val error = io.circe.parser
+        .decode[ErrorResponse.BadRequest](responseAs[String])
+        .fold(e => fail(s"Not a BadRequest body: $e"), identity)
+      error.details shouldBe List(
+        ErrorDetail.BadRequest(List(ErrorDetail.FieldViolation("source", "Not supported in Quine."))),
+      )
+    }
+  }
+
   "A kinesis ingest with no explicit region" should "not return 500" in {
     val url = s"$graphBaseUrl/ingests"
     val kinesisIngest = Api.IngestSource.Kinesis(
