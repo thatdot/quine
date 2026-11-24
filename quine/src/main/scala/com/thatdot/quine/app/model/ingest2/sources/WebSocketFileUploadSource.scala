@@ -26,6 +26,10 @@ trait DecodingFoldableFrom {
 
 trait DecodingHub extends PushHub with DecodingFoldableFrom
 
+/** Source for an ingest fed by files uploaded over a WebSocket endpoint. Each upload is decoded on
+  * its own connection and pushed into `decodingHub`, a [[RunScopedDecodingHub]] that exists only
+  * while the ingest's stream runs.
+  */
 class WebSocketFileUploadSource(
   meter: IngestMeter,
   val decodingHub: DecodingHub,

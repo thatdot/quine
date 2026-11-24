@@ -417,8 +417,6 @@ case class S3Ingest(
 
 case class ReactiveStreamIngest(
   format: StreamingFormat,
-  url: String,
-  port: Int,
 ) extends IngestSource
 
 /** Standing query results pushed by Quine's Novelty output; see [[sources.QuineSource]]. Novelty only. */

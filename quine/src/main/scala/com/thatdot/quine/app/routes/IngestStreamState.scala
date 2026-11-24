@@ -19,7 +19,7 @@ import com.thatdot.quine.app.model.ingest2.V2IngestEntities.{
   Transformation,
 }
 import com.thatdot.quine.app.model.ingest2.source.{DecodedSource, QuineValueIngestQuery}
-import com.thatdot.quine.app.model.ingest2.sources.WebSocketFileUploadSource
+import com.thatdot.quine.app.model.ingest2.sources.{ReactiveStreamSource, WebSocketFileUploadSource}
 import com.thatdot.quine.app.model.ingest2.{OAuthCertificateAuth, V1ToV2, V2IngestEntities}
 import com.thatdot.quine.app.model.transformation.polyglot
 import com.thatdot.quine.app.model.transformation.polyglot.langauges.JavaScriptTransformation
@@ -248,10 +248,13 @@ trait IngestStreamState {
                 initialStatus,
               )
 
-            // For V2 WebSocket file upload, extract and store the packaging in optWsV2
+            // For sources fed by data pushed to an endpoint (V2 WebSocket file upload, reactive
+            // stream ingest), stash the hub in optWsV2 so the endpoint handler can push into it.
             s match {
               case wsUpload: WebSocketFileUploadSource =>
                 streamDefWithControl.optWsV2 = Some(wsUpload.decodingHub)
+              case reactive: ReactiveStreamSource =>
+                streamDefWithControl.optWsV2 = Some(reactive.decodingHub)
               case _ => // Other source types don't need special handling
             }
 

@@ -124,20 +124,24 @@ object DestinationSteps {
   }
 
   final case class ReactiveStream(
-    address: String = ReactiveStream.propertyDefaultValueForAddress,
-    port: Int,
+    url: String,
     format: OutputFormat,
   ) extends DestinationSteps
       with Format
 
   object ReactiveStream {
-    val propertyDescriptionForAddress = "The address to bind the reactive stream server on."
-    val propertyDefaultValueForAddress = "localhost"
-    val propertyDescriptionForPort = "The port to bind the reactive stream server on."
+    val propertyDescriptionForUrl: String =
+      "WebSocket URL of the reactive-stream ingest endpoint to push results to " +
+      "(e.g. \"ws://other-host:8080/api/v2/namespaces/default/ingests/my-ingest/reactive-stream\")."
+    val propertyEncodedExampleForUrl: String =
+      "ws://other-host:8080/api/v2/namespaces/default/ingests/my-ingest/reactive-stream"
     val description: String =
-      """Broadcasts data to a created Reactive Stream. Other thatDot products can subscribe to Reactive Streams.
-      |Reactive Stream outputs are only supported in standalone (single-host) deployments.""".stripMargin
-    val title = "Broadcast to Reactive Stream"
+      """Pushes each result to a reactive-stream ingest running on another thatDot product.
+      |The output connects out to the ingest's endpoint, so any number of reactive-stream outputs
+      |may run on the same host and across a cluster.
+      |The output sends no credentials, so the ingest's endpoint must accept unauthenticated
+      |connections.""".stripMargin
+    val title = "Push to Reactive Stream"
   }
 
   final case class SNS(

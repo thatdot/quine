@@ -350,8 +350,8 @@ object ApiToIngest {
         src.characterEncoding,
         src.recordDecoders.map(apply),
       )
-    case Api.IngestSource.ReactiveStream(url, port, format) =>
-      ReactiveStreamIngest(apply(url), port, format)
+    case Api.IngestSource.ReactiveStream(format) =>
+      ReactiveStreamIngest(apply(format))
     case Api.WebSocketFileUpload(format) =>
       WebSocketFileUpload(apply(format))
     case Api.IngestSource.Quine() =>

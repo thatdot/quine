@@ -71,6 +71,7 @@ trait V2OssEndpointProvider
     with V2QueryWebSocketEndpoints
     with V2StandingTapWebSocketEndpoints
     with V2BackgroundQueryTapWebSocketEndpoints
+    with V2ReactiveStreamIngestEndpoints
     with V2LspWebSocketEndpoints {
   def memberIdxParameter: EndpointInput[Option[Int]]
   def namespaceParameter: EndpointInput[Option[NamespaceParameter]]

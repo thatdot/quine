@@ -114,7 +114,10 @@ class StandingQueryOutputCodecSpec
 
   test("QuineDestinationSteps.ReactiveStream roundtrip") {
     testJsonRoundtrip[QuineDestinationSteps](
-      QuineDestinationSteps.ReactiveStream(address = "localhost", port = 8080, format = OutputFormat.JSON),
+      QuineDestinationSteps.ReactiveStream(
+        url = "ws://localhost:8080/api/v2/namespaces/default/ingests/my-ingest/reactive-stream",
+        format = OutputFormat.JSON,
+      ),
     )
   }
 

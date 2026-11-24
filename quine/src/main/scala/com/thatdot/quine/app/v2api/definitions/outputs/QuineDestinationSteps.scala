@@ -111,11 +111,9 @@ object QuineDestinationSteps {
   @title(DestinationSteps.ReactiveStream.title)
   @description(DestinationSteps.ReactiveStream.description)
   final case class ReactiveStream(
-    @description(DestinationSteps.ReactiveStream.propertyDescriptionForAddress)
-    @default(DestinationSteps.ReactiveStream.propertyDefaultValueForAddress)
-    address: String = DestinationSteps.ReactiveStream.propertyDefaultValueForAddress,
-    @description(DestinationSteps.ReactiveStream.propertyDescriptionForPort)
-    port: Int,
+    @description(DestinationSteps.ReactiveStream.propertyDescriptionForUrl)
+    @encodedExample(DestinationSteps.ReactiveStream.propertyEncodedExampleForUrl)
+    url: String,
     format: OutputFormat,
   ) extends QuineDestinationSteps
       with MirrorOfCore

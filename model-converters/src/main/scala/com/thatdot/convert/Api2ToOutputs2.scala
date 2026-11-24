@@ -133,13 +133,12 @@ object Api2ToOutputs2 {
             ),
           ),
         )
-      case api.v2.outputs.DestinationSteps.ReactiveStream(address, port, format) =>
+      case api.v2.outputs.DestinationSteps.ReactiveStream(url, format) =>
         apply(format).map(enc =>
           outputs2.FoldableDestinationSteps.WithByteEncoding(
             formatAndEncode = enc,
             destination = outputs2.destination.ReactiveStream(
-              address = address,
-              port = port,
+              url = url,
             ),
           ),
         )

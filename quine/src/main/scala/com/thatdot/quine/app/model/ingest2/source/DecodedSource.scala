@@ -8,18 +8,8 @@ import scala.util.{Failure, Success, Try}
 
 import org.apache.pekko.actor.ActorSystem
 import org.apache.pekko.stream.Materializer
-import org.apache.pekko.stream.scaladsl.{
-  Flow,
-  Keep,
-  MergeHub,
-  RestartSource,
-  RetryFlow,
-  Sink,
-  Source,
-  SourceWithContext,
-}
-import org.apache.pekko.util.ByteString
-import org.apache.pekko.{Done, NotUsed, stream}
+import org.apache.pekko.stream.scaladsl.{Flow, Keep, RestartSource, RetryFlow, Sink, Source, SourceWithContext}
+import org.apache.pekko.{Done, NotUsed}
 
 import cats.data.{Validated, ValidatedNel}
 import cats.implicits.catsSyntaxValidatedId
@@ -389,8 +379,8 @@ abstract class DecodedSource(val meter: IngestMeter) {
         )
         outputFormatToDestinationBytes(outputFormat = outputFormat, bytesDestination = kinesisDestination)
 
-      case DeadLetterQueueOutput.ReactiveStream(address, port, outputFormat) =>
-        val bytesDestination = destination.ReactiveStream(address, port)
+      case DeadLetterQueueOutput.ReactiveStream(url, outputFormat) =>
+        val bytesDestination = destination.ReactiveStream(url)
         outputFormatToDestinationBytes(outputFormat = outputFormat, bytesDestination = bytesDestination)
 
       case DeadLetterQueueOutput.SNS(credentials, region, topic, outputFormat) =>
@@ -919,8 +909,8 @@ object DecodedSource extends LazySafeLogging {
           saslJaasConfig,
           saslJaasConfig.flatMap(kafkaExtensions.saslExtensionFor),
         ).framedSource.map(_.toDecoded(FrameDecoder(format)))
-      case ReactiveStreamIngest(format, url, port) =>
-        ReactiveSource(url, port, meter)(system).framedSource.map(_.toDecoded(FrameDecoder(format)))
+      case ReactiveStreamIngest(format) =>
+        ReactiveStreamSource(FrameDecoder(format), meter).valid
       case deltaCdf: DeltaSharingCdfIngest =>
         DeltaSharingCdfSource(
           ingestName = name,
@@ -949,24 +939,7 @@ object DecodedSource extends LazySafeLogging {
       case WebSocketFileUpload(format) =>
         val decoding = FileSource.decodingFoldableFrom(format, meter, Int.MaxValue)
 
-        implicit val mat: Materializer = stream.Materializer(system)
-
-        val (hubSink, hubSource) = MergeHub
-          .source[decoding.Element](perProducerBufferSize = 16)
-          .toMat(Sink.asPublisher(fanout = false))(Keep.both)
-          .run()
-        val sourceFromPublisher = Source.fromPublisher(hubSource).mapMaterializedValue(_ => NotUsed)
-
-        val decodingHub = new DecodingHub {
-          override type Element = decoding.Element
-          override val source: Source[decoding.Element, NotUsed] = sourceFromPublisher
-          override val dataFoldableFrom: DataFoldableFrom[decoding.Element] =
-            decoding.dataFoldableFrom
-
-          def decodingFlow: Flow[ByteString, Element, NotUsed] = decoding.decodingFlow
-          def sink: Sink[Element, NotUsed] = hubSink
-        }
-
-        new com.thatdot.quine.app.model.ingest2.sources.WebSocketFileUploadSource(meter, decodingHub).valid
+        val decodingHub = new RunScopedDecodingHub(decoding.decodingFlow, decoding.dataFoldableFrom)
+        new WebSocketFileUploadSource(meter, decodingHub).valid
     }
 }

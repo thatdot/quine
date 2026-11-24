@@ -336,9 +336,7 @@ object V2IngestEntitiesGenerators {
 
     val reactiveStreamIngest: Gen[ReactiveStreamIngest] = for {
       format <- streamingFormat
-      url <- nonEmptyAlphaNumStr
-      port <- smallPosNum
-    } yield ReactiveStreamIngest(format, url, port)
+    } yield ReactiveStreamIngest(format)
 
     val webSocketFileUpload: Gen[WebSocketFileUpload] = streamableFileFormat.map(WebSocketFileUpload(_))
 

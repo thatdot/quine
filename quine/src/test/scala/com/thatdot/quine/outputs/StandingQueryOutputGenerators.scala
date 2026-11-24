@@ -95,10 +95,13 @@ object StandingQueryOutputGenerators {
     )
 
     val reactiveStream: Gen[QuineDestinationSteps.ReactiveStream] = for {
-      address <- Gen.oneOf("localhost", "0.0.0.0", "127.0.0.1")
+      host <- Gen.oneOf("localhost", "other-host", "127.0.0.1")
       port <- Gen.chooseNum(1024, 65535)
       format <- outputFormat
-    } yield QuineDestinationSteps.ReactiveStream(address, port, format)
+    } yield QuineDestinationSteps.ReactiveStream(
+      s"ws://$host:$port/api/v2/namespaces/default/ingests/my-ingest/reactive-stream",
+      format,
+    )
 
     val sns: Gen[QuineDestinationSteps.SNS] = for {
       credentials <- optAwsCredentials

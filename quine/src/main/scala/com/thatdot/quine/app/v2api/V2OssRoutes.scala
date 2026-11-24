@@ -22,6 +22,7 @@ class V2OssRoutes(val appMethods: OssApiMethods, override val openApiServerUrl: 
   override val apiEndpoints: List[ServerEndpoint[TapirRoutes.Requirements, Future]] =
     standingQueryTapWebSocketEndpoints ++
     backgroundQueryTapWebSocketEndpoints ++
+    reactiveStreamIngestEndpoints ++
     lspWebSocketEndpoints ++
     V2ApiInfo.endpointSequences(this)
 

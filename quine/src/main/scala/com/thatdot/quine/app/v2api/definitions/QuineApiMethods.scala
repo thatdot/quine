@@ -7,8 +7,10 @@ import scala.concurrent.{ExecutionContext, Future}
 import scala.jdk.CollectionConverters.CollectionHasAsScala
 import scala.util.Either
 
+import org.apache.pekko.NotUsed
+import org.apache.pekko.stream.scaladsl.Sink
 import org.apache.pekko.stream.{Materializer, StreamDetachedException}
-import org.apache.pekko.util.Timeout
+import org.apache.pekko.util.{ByteString, Timeout}
 
 import cats.data.{EitherT, NonEmptyList}
 import cats.implicits._
@@ -24,7 +26,7 @@ import com.thatdot.quine.app.model.ingest.util.KafkaSettingsValidator
 import com.thatdot.quine.app.model.ingest.util.KafkaSettingsValidator.ErrorString
 import com.thatdot.quine.app.model.ingest2.V2IngestEntities.{QuineIngestConfiguration => V2IngestConfiguration}
 import com.thatdot.quine.app.model.ingest2.source.QuineValueIngestQuery
-import com.thatdot.quine.app.model.ingest2.{KafkaIngest, QuineIngest, V2IngestEntities}
+import com.thatdot.quine.app.model.ingest2.{KafkaIngest, QuineIngest, ReactiveStreamIngest, V2IngestEntities}
 import com.thatdot.quine.app.model.outputs2.destination.NoveltyEndpoints
 import com.thatdot.quine.app.model.outputs2.query.{AllNodeScanException, CypherQuery => CypherQueryModel}
 import com.thatdot.quine.app.routes._
@@ -694,7 +696,10 @@ trait QuineApiMethods
   /** Validate Kafka ingest source connectivity.
     * Checks connectivity to bootstrap servers for Kafka ingest sources.
     */
-  private def validateIngestSource(
+  /** Errors that refuse creating an ingest with this source through this API, or `None` to accept it.
+    * Runs only when an ingest is created, never when one is restored.
+    */
+  protected def validateIngestSource(
     ingestConfig: V2IngestConfiguration,
   )(implicit ec: ExecutionContext): Future[Option[NonEmptyList[ErrorString]]] =
     ingestConfig.source match {
@@ -1020,6 +1025,28 @@ trait QuineApiMethods
         graph.nodeDispatcherEC,
       )
   }
+
+  /** Where a producer connected to this node pushes its bytes for the reactive-stream ingest named
+    * `ingestName`, or `None` if there is no such running ingest to push into (including when the
+    * ingest by that name is of another type).
+    *
+    * The sink takes the raw bytes a reactive-stream output sends (length-prefixed frames, in
+    * whatever chunks the connection delivers them) and does its own de-framing, so each
+    * materialization must serve exactly one connection. Here the ingest has to be running on this
+    * node; a clustered product overrides this to reach an ingest running elsewhere.
+    */
+  def reactiveStreamIngestSink(
+    ingestName: String,
+    namespaceId: NamespaceId,
+  ): Future[Option[Sink[ByteString, NotUsed]]] =
+    Future.successful(
+      app
+        .getIngestStreamFromState(ingestName, namespaceId)
+        // A WebSocket file upload stashes its hub in the same place; it is not a producer's target.
+        .filter(_.settings.config.left.exists(_.source.isInstanceOf[ReactiveStreamIngest]))
+        .flatMap(_.optWsV2)
+        .map(hub => hub.decodingFlow.to(hub.sink)),
+    )
 
   def listIngestStreams(
     namespaceId: NamespaceId,

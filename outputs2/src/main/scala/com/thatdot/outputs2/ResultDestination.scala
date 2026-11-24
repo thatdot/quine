@@ -18,8 +18,7 @@ object ResultDestination {
 
   object Bytes {
     trait ReactiveStream extends Bytes {
-      def address: String
-      def port: Int
+      def url: String
     }
     trait StandardOut extends Bytes
     trait SNS extends Bytes {

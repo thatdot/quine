@@ -502,11 +502,13 @@ object ApiIngest {
     }
 
     @title("Reactive Stream Ingest")
-    @description("A stream of data being ingested from a reactive stream.")
+    @description(
+      "Receives data pushed by reactive-stream outputs on other thatDot products. This ingest hosts " +
+      "a WebSocket endpoint (at `.../ingests/{name}/reactive-stream`) that producers connect to; the " +
+      "connections from every producing host are merged into this one ingest.",
+    )
     case class ReactiveStream(
       format: IngestFormat.StreamingFormat,
-      url: String,
-      port: Int,
     ) extends IngestSource
 
     @title("File Ingest")

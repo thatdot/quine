@@ -70,17 +70,18 @@ object DeadLetterQueueOutput {
     outputFormat: OutputFormat,
   ) extends DeadLetterQueueOutput
 
-  @title("Broadcast to Reactive Stream")
+  @title("Push to Reactive Stream")
   @description(
-    """Creates a 1 to many reactive stream output that other thatDot products can subscribe to.
-      |Reactive Stream outputs are only supported in standalone (single-host) deployments.""".asOneLine,
+    """Pushes each message to a reactive-stream ingest running on another thatDot product.
+      |The output connects out to the ingest's endpoint, so any number of reactive-stream outputs
+      |may run on the same host and across a cluster. The output sends no credentials, so the
+      |ingest's endpoint must accept unauthenticated connections.""".asOneLine,
   )
   final case class ReactiveStream(
-    @description("The address to bind the reactive stream server on.")
-    @default("localhost")
-    address: String = "localhost",
-    @description("The port to bind the reactive stream server on.")
-    port: Int,
+    @description(
+      "WebSocket URL of the reactive-stream ingest endpoint to push results to.",
+    )
+    url: String,
     outputFormat: OutputFormat,
   ) extends DeadLetterQueueOutput
 
@@ -126,8 +127,8 @@ object DeadLetterQueueOutput {
     case DestinationSteps.HttpEndpoint(url, parallelism, headers) =>
       DeadLetterQueueOutput.HttpEndpoint(url, parallelism, headers)
 
-    case DestinationSteps.ReactiveStream(address, port, format) =>
-      DeadLetterQueueOutput.ReactiveStream(address, port, formatMatchesOutput(format))
+    case DestinationSteps.ReactiveStream(url, format) =>
+      DeadLetterQueueOutput.ReactiveStream(url, formatMatchesOutput(format))
 
     case DestinationSteps.StandardOut() =>
       DeadLetterQueueOutput.StandardOut

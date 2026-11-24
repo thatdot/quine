@@ -434,8 +434,8 @@ object IngestToApi {
         endingOffset = endingOffset,
         recordDecoders = recordDecoders.map(apply),
       )
-    case ReactiveStreamIngest(format, url, port) =>
-      Api.IngestSource.ReactiveStream(apply(format), url, port)
+    case ReactiveStreamIngest(format) =>
+      Api.IngestSource.ReactiveStream(apply(format))
     case WebSocketFileUpload(format) =>
       Api.WebSocketFileUpload(apply(format))
     case QuineIngest() =>
