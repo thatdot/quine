@@ -127,7 +127,7 @@ object Dependencies {
 
   // zod is a runtime dependency of the in-tree query editor package (its JSON-RPC / LSP payload
   // parsing). Pinned in lockstep with public/query-editor/package.json, like monaco-editor above.
-  val zodV = "4.5.4"
+  val zodV = "4.6.7"
 
   // === Vis-Network and Peer Dependencies
   val visNetworkV = "10.0.2"
