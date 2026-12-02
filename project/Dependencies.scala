@@ -107,6 +107,8 @@ object Dependencies {
   val circeGenericExtrasV = "0.14.4"
   val circeOpticsV = "0.15.1"
   val webjarsLocatorV = "0.52"
+  // Scans jars for @CypherUDF/@CypherUDP.
+  val classgraphV = "4.8.168"
 
   // === Frontend Build Tooling ===
   // Overrides scalajs-bundler 0.21.1's default of webpack 5.24.3. Webpack ≥5.75.0 is required to

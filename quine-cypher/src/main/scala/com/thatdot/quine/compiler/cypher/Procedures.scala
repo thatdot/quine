@@ -12,6 +12,7 @@ import org.apache.pekko.NotUsed
 import org.apache.pekko.stream.scaladsl.Source
 import org.apache.pekko.util.Timeout
 
+import cats.data.NonEmptyList
 import cats.syntax.either._
 import io.circe.parser.parse
 import org.opencypher.v9_0.ast
@@ -48,6 +49,9 @@ import com.thatdot.quine.graph.{
   StandingQueryOpsGraph,
   StandingQueryResult,
 }
+import com.thatdot.quine.language.procedures.{ProcedureDoc, ProcedureSignature}
+import com.thatdot.quine.language.types.Type.PrimitiveType
+import com.thatdot.quine.language.types.{Type => LanguageType}
 import com.thatdot.quine.model.{EdgeDirection, HalfEdge, PropertyValue, QuineIdProvider, QuineValue}
 import com.thatdot.quine.util.MonadHelpers._
 
@@ -237,6 +241,24 @@ final case class CypherGetRoutingTable(addresses: Seq[String]) extends UserDefin
     arguments = Vector("context" -> Type.Map, "database" -> Type.Str),
     outputs = Vector("ttl" -> Type.Integer, "servers" -> Type.List(Type.Str)),
     description = "",
+  )
+
+  /** Return signature for the language server's `ProcedureRegistry`, mirroring [[signature]].outputs. */
+  val languageSignature: ProcedureSignature = ProcedureSignature(
+    name,
+    Vector(
+      "ttl" -> PrimitiveType.Integer,
+      "servers" -> LanguageType.TypeConstructor(Symbol("List"), NonEmptyList.of(PrimitiveType.String)),
+    ),
+  )
+
+  /** Hover documentation for the language server's `ProcedureDocRegistry`. */
+  val doc: ProcedureDoc = ProcedureDoc(
+    name = name,
+    signature = s"$name(context :: MAP, database :: STRING) :: (ttl :: INTEGER, servers :: LIST OF STRING)",
+    description = "Returns the Bolt routing table. Present because `cypher-shell` 4.0 and above require it; " +
+      "every Bolt role is served by the member handling the connection.",
+    docsUrl = "https://docs.thatdot.com/quine-enterprise/learn/cypher/cypher-ref/#user-defined-cypher-procedures",
   )
 
   // TODO: use the argument(s)

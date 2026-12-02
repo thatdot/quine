@@ -23,8 +23,7 @@ case class ShardNotAvailableException(msg: String) extends NoSuchElementExceptio
   * Unknown functions/procedures are rejected at compile time — `resolveFunctions` / `resolveCalls`
   * only produce a `Func.UserDefined` / `Proc.UserDefined` for names found in the registry — so a
   * runtime miss can only mean this member's registry is not yet fully populated. That is a transient
-  * condition during the member's startup (it warms its UDF/UDP registry shortly after it begins
-  * hosting shards), so it is retryable; see
+  * condition during the member's startup, so it is retryable; see
   * [[com.thatdot.quine.app.util.AtLeastOnceCypherQuery.RetriableQueryFailure]].
   *
   * @param kind    "function" or "procedure" (used only for the message)
