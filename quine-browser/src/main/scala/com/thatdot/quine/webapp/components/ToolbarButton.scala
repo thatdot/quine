@@ -40,6 +40,8 @@ object ToolbarButton {
     *   re-checking `menuActions` whenever `enabled` changes. Callers whose menu contents can change
     *   independently of `enabled` (e.g. a menu that starts empty and later gains items) should pass
     *   their own signal.
+    * @param closeOn external close requests for the right-click menu, e.g. a keyboard shortcut that
+    *   changes what the menu acts on
     */
   def apply(
     ionClass: String,
@@ -48,6 +50,7 @@ object ToolbarButton {
     onClickAction: dom.MouseEvent => Unit = _ => (),
     menuActions: () => Seq[MenuAction] = () => Seq.empty,
     hasExtraOptions: Signal[Boolean] = Val(true),
+    closeOn: EventStream[Unit] = EventStream.empty,
   ): HtmlElement = {
     val hasExtraOptionsSignal =
       enabled.combineWith(hasExtraOptions).map { case (e, h) => e && h && menuActions().nonEmpty }
@@ -98,6 +101,7 @@ object ToolbarButton {
       onUnmountCallback { _ =>
         dom.document.removeEventListener("mousedown", handleMouseDown)
       },
+      closeOn --> (_ => menuOpenVar.set(false)),
       // Main icon button
       htmlTag("i")(
         marginLeft := "0",

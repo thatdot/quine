@@ -79,7 +79,7 @@ object QueryUiEvent {
 
   /** Position marker for a named checkpoint. Applying it does nothing; plain
     * undo/redo slides over markers (and the [[Layout]] recorded under them)
-    * without costing a click, while the Previous/Next Checkpoint menu actions
+    * without costing a click, while the Undo/Redo to checkpoint menu actions
     * walk the stream to them.
     */
   final case class Checkpoint(name: String) extends QueryUiEvent {

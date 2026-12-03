@@ -47,6 +47,8 @@ object GraphFeedModal {
 
   /** @param requests each event opens the dialog on that editor mode, replacing an editor
     *                 already open
+    * @param onOpenChange whether the dialog is shown, on mount and at each change (it closes
+    *                     itself)
     * @param dataService the graph-feed feed (existing names, the list a save replaces) and
     *                    the standing queries the editor's point picker offers
     * @param editorConfig threading for the embedded Cypher editor
@@ -55,6 +57,7 @@ object GraphFeedModal {
     */
   def apply(
     requests: EventStream[GraphFeedEditorMode],
+    onOpenChange: Observer[Boolean],
     dataService: DataService,
     editorConfig: EmbeddedEditorConfig,
     onSaved: (V2GraphFeed, Boolean) => Unit,
@@ -173,6 +176,7 @@ object GraphFeedModal {
     div(
       cls := TapModalStyles.overlay,
       display <-- modeVar.signal.map(mode => if (mode.isDefined) "flex" else "none"),
+      modeVar.signal.map(_.isDefined).distinct --> onOpenChange,
       dataService.graphFeedsSignal --> { pot => latestGraphFeeds = pot.toOption },
       // A parked enable belongs to the graph it was saved in: drop it on a switch, so a
       // same-named feed in another graph is never switched on by it. Fires with the

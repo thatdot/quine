@@ -135,6 +135,19 @@ object QueryUi {
 
   private case class ContextMenuState(x: Double, y: Double, model: ContextMenuModel)
 
+  /** The canvas history step that an undo or redo keyboard shortcut asks for. */
+  sealed private trait HistoryShortcut
+  private object HistoryShortcut {
+    case object Undo extends HistoryShortcut
+    case object Redo extends HistoryShortcut
+  }
+
+  /** `<input>` types that take no typed text, so have no text undo of their own: focus on one
+    * (a checkbox stays focused after a click, for example) leaves the undo and redo shortcuts on.
+    */
+  private val NonTextInputTypes: Set[String] =
+    Set("checkbox", "radio", "button", "submit", "reset", "file", "color", "range", "image", "hidden")
+
   def apply(props: Props): HtmlElement = {
 
     val stateVar = Var(
@@ -165,6 +178,11 @@ object QueryUi {
     // Re-fetch properties for the currently open popup at a given position.
     // Set alongside nodePopupBackVar when "View Properties" opens the popup.
     val nodePopupRefreshVar = Var(Option.empty[(Double, Double) => Unit])
+    // Whether the open node-properties popup is in edit mode, as it reports.
+    val nodePopupEditingVar: Var[Boolean] = Var(false)
+    // Closes the toolbar buttons' right-click menus, which otherwise close only on a click
+    // elsewhere: emitted when a keyboard shortcut changes the history those menus act on.
+    val closeToolbarMenusBus = new EventBus[Unit]
     val toastVar = Var(Option.empty[ToastMessage])
     val resultsVar = Var(Option.empty[ResultsContent])
     // Ephemeral result-count overlay (design doc §5): one event per completed query, never
@@ -221,6 +239,8 @@ object QueryUi {
     val feedEditorRequests = new EventBus[GraphFeedEditorMode]
     val openFeedEditor: Option[() => Unit] =
       Option.when(canEditExplorerSettings)(() => feedEditorRequests.emit(GraphFeedEditorMode.Creating))
+    // Whether that dialog is open, as it reports: it opens on a request but closes itself.
+    val graphFeedModalOpenVar: Var[Boolean] = Var(false)
     // Per-browser "show in graph menu" preference for graph feeds: which ones get a pill
     // in the canvas's bottom-left menu (GraphFeedChips). Shared between the settings
     // modal (where the preference is set) and the chips (which it filters).
@@ -1598,11 +1618,13 @@ object QueryUi {
     }
 
     /** Runs a Cypher query against the current namespace and time, and shows its results (or its
-      * error) in the node-properties popup at DOM position (`x`, `y`). The popup's header shows
-      * the icon `iconCode` in `iconColor` (an empty `iconCode` shows a plain dot). Prepares the
-      * UI first, and does nothing more if the run is rejected (see [[beginRun]]).
+      * error) in the node-properties popup for canvas node `nodeId` at DOM position (`x`, `y`).
+      * The popup's header shows the icon `iconCode` in `iconColor` (an empty `iconCode` shows a
+      * plain dot). Prepares the UI first, and does nothing more if the run is rejected (see
+      * [[beginRun]]).
       */
     def runTextQueryIntoPopup(
+      nodeId: String,
       x: Double,
       y: Double,
       iconCode: String,
@@ -1612,8 +1634,9 @@ object QueryUi {
       if (!beginRun(cypherQuery)) return
       val state = stateVar.now()
 
+      // Not if the node left the canvas while the query ran.
       def showPopup(content: NodePopupContent): Unit =
-        nodePopupVar.set(Some(NodePopupState(x, y, content, iconCode, iconColor)))
+        if (onCanvas(nodeId)) nodePopupVar.set(Some(NodePopupState(nodeId, x, y, content, iconCode, iconColor)))
 
       queryRunner
         .runCypherTextQuery(cypherQuery, Map.empty, state.namespace, state.atTime) { r =>
@@ -2154,8 +2177,10 @@ object QueryUi {
               })
               val propsQuery =
                 V2QuickQuery("Get Node Details", "RETURN n", V2QuerySort.Text, None).fullQuery(startingNodes)
-              nodePopupRefreshVar.set(Some((rx, ry) => runTextQueryIntoPopup(rx, ry, iconCode, iconColor, propsQuery)))
-              runTextQueryIntoPopup(cx, cy, iconCode, iconColor, propsQuery)
+              nodePopupRefreshVar.set(
+                Some((rx, ry) => runTextQueryIntoPopup(nodeId, rx, ry, iconCode, iconColor, propsQuery)),
+              )
+              runTextQueryIntoPopup(nodeId, cx, cy, iconCode, iconColor, propsQuery)
             },
           )
         }
@@ -2227,6 +2252,9 @@ object QueryUi {
     }
 
     def networkRightClick(event: vis.ClickEvent): Unit = {
+      // In the node properties popup's edit mode, the canvas opens no menu: one would sit
+      // under the popup, and its "View properties" would replace the popup and lose the edits.
+      if (nodePopupEditingVar.now()) return
       val menu = network.get.getNodeAt(event.pointer.DOM).toOption match {
         case None =>
           ContextMenuModel.actionsOnly(
@@ -2270,6 +2298,8 @@ object QueryUi {
     }
 
     def networkDoubleClick(event: vis.ClickEvent): Unit = {
+      // Its quick query can fall back to "View properties", which would replace an editing popup.
+      if (nodePopupEditingVar.now()) return
       val clickedId: String = if (event.nodes.length == 1) {
         event.nodes(0).asInstanceOf[String]
       } else {
@@ -2389,22 +2419,86 @@ object QueryUi {
         )
       }
 
-    lazy val onNodeSetChange: js.Function3[String, js.Any, js.Any, Unit] = (_, _, _) => scheduleSearchRecompute()
+    /** Whether node `id` is on the canvas, that is, in its node set. */
+    def onCanvas(id: String): Boolean = props.graphData.nodeSet.get(id) != null
+
+    /** Closes the node properties popup if its node has left the canvas, however it left: an undo
+      * or redo, a removal, a cleared canvas. Checked at the end of the current browser task, once
+      * queued history steps have run. Called when nodes leave the node set.
+      */
+    def scheduleNodePopupCheck(): Unit = {
+      val _ = dom.window.setTimeout(
+        () => nodePopupVar.now().foreach(popup => if (!onCanvas(popup.nodeId)) nodePopupVar.set(None)),
+        0,
+      )
+    }
+
+    lazy val onNodeSetChange: js.Function3[String, js.Any, js.Any, Unit] = (event, _, _) => {
+      scheduleSearchRecompute()
+      if (event == "remove") scheduleNodePopupCheck()
+    }
 
     lazy val isMac: Boolean = dom.window.navigator.userAgent.contains("Mac")
 
     /** Called on every key press in the document while the exploration UI is mounted, which
-      * includes while another page hides it. When `canvasRegion` (the element holding the graph
-      * canvas) is showing, Cmd+F (macOS) or Ctrl+F (elsewhere) opens the search bar and focuses
-      * its input, unless the input already has focus, in which case the browser's own Find runs.
+      * includes while another page hides it. Acts only while `canvasRegion` (the element holding
+      * the graph canvas) is showing, and only on a key nothing else has already handled:
+      *
+      *  - Cmd+F (macOS) or Ctrl+F (elsewhere) opens the search bar and focuses its input, unless
+      *    the input already has focus, in which case the browser's own Find runs.
+      *  - ⌘Z / Ctrl+Z undoes; ⇧⌘Z, Ctrl+Shift+Z or Ctrl+Y redoes: what a left-click on the
+      *    toolbar's undo or redo button does, only where that toolbar is shown, no modal is
+      *    open, the node properties popup isn't in edit mode and focus isn't in a text field or
+      *    code editor. With a modal open or the popup in edit mode the key is still consumed, so
+      *    Safari's page-wide undo can't run.
       */
     def documentKeyDown(event: dom.KeyboardEvent, canvasRegion: dom.html.Element): Unit = {
-      val findModifier = if (isMac) event.metaKey && !event.ctrlKey else event.ctrlKey && !event.metaKey
+      val shortcutModifier = if (isMac) event.metaKey && !event.ctrlKey else event.ctrlKey && !event.metaKey
       // Hidden pages use `visibility: hidden` or a `display: none` ancestor (no client rects).
       lazy val canvasShowing =
         canvasRegion.getClientRects().length > 0 && dom.window.getComputedStyle(canvasRegion).visibility == "visible"
+      // The explorer's modal dialogs are mounted outside `canvasRegion`, so `canvasShowing` can't see them.
+      lazy val modalOpen =
+        Seq(settingsModalOpenVar, atTimeModalOpenVar, backgroundRunOpenVar, tapModalOpenVar, graphFeedModalOpenVar)
+          .exists(_.now())
+      // A Monaco editor is recognised by its container: on Chromium its focused element is a
+      // plain `div` (`.native-edit-context`), neither a form field nor contenteditable.
+      lazy val editableFocused = Option(dom.document.activeElement).exists {
+        case input: dom.html.Input => !NonTextInputTypes.contains(input.`type`)
+        case _: dom.html.TextArea => true
+        case el: dom.HTMLElement => el.isContentEditable || Option(el.closest(".monaco-editor")).isDefined
+        case _ => false
+      }
+      // In the node properties popup's edit mode the user means the popup, not the canvas.
+      lazy val popupEditing = nodePopupEditingVar.now()
+      // The key's character, so AZERTY and Dvorak users press the letter they see. A layout whose
+      // Z, Y or F key types a non-Latin letter (Cyrillic, Greek, Hebrew) falls back to the key's
+      // position, as native editor shortcuts do; a Latin layout's punctuation (Dvorak's `;` on
+      // the Z key) does not. Read through `js.Dynamic`, as "" when missing: some autofill and
+      // password-manager keydowns carry no `key`, which the facade types as never undefined.
+      val key = event.asInstanceOf[js.Dynamic].key.asInstanceOf[js.UndefOr[String]].getOrElse("").toLowerCase match {
+        case nonAscii if nonAscii.length == 1 && nonAscii.head > '\u007f' =>
+          event.code match {
+            case "KeyZ" => "z"
+            case "KeyY" => "y"
+            case "KeyF" => "f"
+            case _ => nonAscii
+          }
+        case latin => latin
+      }
+      // On macOS, ⌘Y and Ctrl+Z do nothing; elsewhere Ctrl+Y redoes too, as users there expect.
+      // None at all without the top bar: a shortcut does what its button does, and there is no button.
+      val historyShortcut: Option[HistoryShortcut] =
+        if (!props.isQueryBarVisible || !shortcutModifier || event.altKey) None
+        else
+          (key, event.shiftKey) match {
+            case ("z", false) => Some(HistoryShortcut.Undo)
+            case ("z", true) => Some(HistoryShortcut.Redo)
+            case ("y", false) if !isMac => Some(HistoryShortcut.Redo)
+            case _ => None
+          }
       if (
-        findModifier && !event.altKey && !event.shiftKey && event.key.toLowerCase == "f" &&
+        shortcutModifier && !event.altKey && !event.shiftKey && key == "f" &&
         !event.defaultPrevented && canvasShowing
       ) {
         val inputFocused = Option(dom.document.activeElement).exists(_.classList.contains(CanvasSearch.inputClass))
@@ -2412,6 +2506,29 @@ object QueryUi {
           event.preventDefault()
           searchOpenVar.set(true)
           searchFocusBus.emit(())
+        }
+      }
+      historyShortcut.foreach { shortcut =>
+        if (!event.defaultPrevented && canvasShowing && !editableFocused) {
+          // Consumed even when nothing happens (a disabled button, a modal, the popup in edit mode):
+          // otherwise the browser runs its own action for the key, which in Safari is a page-wide
+          // undo that can change the query bar's text.
+          event.preventDefault()
+          if (!modalOpen && !popupEditing) {
+            val history = stateVar.now().history
+            val (enabled, step) = shortcut match {
+              case HistoryShortcut.Undo => (canUndo(history), () => undoOne())
+              case HistoryShortcut.Redo => (canRedo(history), () => redoOne())
+            }
+            if (enabled) {
+              // Close any right-click menu first, as a click elsewhere would: left open, it would
+              // act on a canvas that changed under it. Only when the step runs: with nothing to
+              // undo or redo, the page stays as it is.
+              contextMenuVar.set(None)
+              closeToolbarMenusBus.emit(())
+              step()
+            }
+          }
         }
       }
     }
@@ -2559,6 +2676,20 @@ object QueryUi {
       case _ => false
     }
 
+    /** Whether [[undoOne]] would change the canvas: what enables both the toolbar's undo button
+      * and the undo shortcut. Marker-aware: markers at the head of the past mean "standing at a
+      * checkpoint now", so undoing only them changes nothing visible, yet [[undoOne]] would still
+      * slide them into the future.
+      */
+    def canUndo(history: History[QueryUiEvent]): Boolean = history.past.exists(e => !isMarker(e))
+
+    /** Whether there is anything for [[redoOne]] to do: what enables both the toolbar's redo
+      * button and the redo shortcut. Not marker-aware: markers only enter the future as a
+      * checkpoint's [Layout, Checkpoint] pair, so a marker-only future still holds a whole
+      * checkpoint that [[redoOne]] can step onto.
+      */
+    def canRedo(history: History[QueryUiEvent]): Boolean = history.future.nonEmpty
+
     /** Plain undo: slide over any markers, then invert one real event. The
       * step count is computed from a single state read because Laminar queues
       * Var updates issued inside an event-handler transaction: a loop that
@@ -2601,7 +2732,7 @@ object QueryUi {
       */
     def stepBackToCheckpoint(name: Option[String] = None): Unit = {
       val past = stateVar.now().history.past
-      // Unnamed = "Previous Checkpoint". Standing at a checkpoint leaves its
+      // Unnamed = "Undo to checkpoint". Standing at a checkpoint leaves its
       // marker pair at the head of the past; searching from index 0 would
       // match it again and go nowhere, so skip the pair to reach the one
       // before it. A named jump may target the head marker deliberately (the
@@ -3043,13 +3174,8 @@ object QueryUi {
           // derives the LSP WebSocket URL from it via lspWebSocketUrl.
           serverUrl = props.routes.baseUrlOpt,
           navButtons = HistoryNavigationButtons(
-            // Backward is marker-aware: markers at the head of the past mean
-            // "standing at a checkpoint now", so undoing only them changes
-            // nothing visible. Forward is not: markers only enter the future as
-            // a checkpoint's [Layout, Checkpoint] pair, so a marker-only future
-            // still holds a whole checkpoint that redoOne can step onto.
-            canStepBackward = stateVar.signal.map(_.history.past.exists(e => !isMarker(e))),
-            canStepForward = stateVar.signal.map(_.history.future.nonEmpty),
+            canStepBackward = stateVar.signal.map(s => canUndo(s.history)),
+            canStepForward = stateVar.signal.map(s => canRedo(s.history)),
             isAnimating = stateVar.signal.map(_.animating),
             undo = () => undoOne(),
             undoMany = () => stepBackToCheckpoint(),
@@ -3104,6 +3230,8 @@ object QueryUi {
             openAtTimeModal = () => atTimeModalOpenVar.set(true),
             toggleLayout = toggleNetworkLayout,
             recenterViewport = recenterNetworkViewport,
+            isMac = isMac,
+            closeOn = closeToolbarMenusBus.events,
           ),
           useV2Api = props.queryMethod match {
             case QueryMethod.RestfulV2 | QueryMethod.WebSocketV2 => true
@@ -3197,7 +3325,8 @@ object QueryUi {
         stateVar.signal.map(_.uiNodeAppearances).distinct.updates --> { _ =>
           reapplyAppearances()
         },
-        // Canvas search: the Cmd+F / Ctrl+F shortcut, keeping results current, and the bar
+        // The document-wide shortcuts (Cmd+F / Ctrl+F for canvas search, undo and redo), followed by
+        // what keeps the canvas search results current and the search bar itself.
         inContext(canvasRegion => documentEvents(_.onKeyDown) --> (e => documentKeyDown(e, canvasRegion.ref))),
         onMountUnmountCallback(
           mount = _ => props.graphData.nodeSet.on("*", onNodeSetChange),
@@ -3244,6 +3373,7 @@ object QueryUi {
               submitQuery = query => runNodeQueryOntoCanvas(query).getOrElse(Future.successful(())),
               onBack = (bx, by) => nodePopupBackVar.now().fold(nodePopupVar.set(None))(_(bx, by)),
               onRefreshProperties = (rx, ry) => nodePopupRefreshVar.now().foreach(_(rx, ry)),
+              onEditingChange = nodePopupEditingVar.writer,
               editDisabled = props.nodePropertiesEditDisabled,
               searchTerm = activeSearchTermSignal,
             )
@@ -3357,6 +3487,7 @@ object QueryUi {
       if (canEditExplorerSettings)
         GraphFeedModal(
           requests = feedEditorRequests.events,
+          onOpenChange = graphFeedModalOpenVar.writer,
           dataService = props.dataService,
           editorConfig = editorConfig,
           onSaved = (feed, drawing) =>

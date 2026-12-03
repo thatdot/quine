@@ -56,6 +56,8 @@ object HistoryNavigationButtons {
     openAtTimeModal: () => Unit,
     toggleLayout: () => Unit,
     recenterViewport: () => Unit,
+    isMac: Boolean,
+    closeOn: EventStream[Unit],
   ): HtmlElement = {
     var uploadInputEl: Option[dom.html.Input] = None
 
@@ -64,37 +66,41 @@ object HistoryNavigationButtons {
       flexShrink := "0",
       display := "flex",
       alignItems := "center",
-      // Back button: left-click = previous, right-click = {Previous, Previous Checkpoint, Beginning}
-      ToolbarButton(
-        "ion-ios-skipbackward",
-        "Undo previous change (right-click for more options)",
-        enabled = canStepBackward,
-        onClickAction = _ => undo(),
-        menuActions = () =>
-          Seq(
-            ToolbarButton.MenuAction("Previous", "Undo previous change", undo),
-            ToolbarButton.MenuAction("Previous Checkpoint", "Undo until previous checkpoint", undoMany),
-            ToolbarButton.MenuAction("Beginning", "Undo all changes", undoAll),
-          ),
-      ),
-      // Play/Pause
+      // Play/Pause: first, so the three most-used buttons (play/pause, undo, redo) sit together
+      // at the left end of the toolbar.
       ToolbarButton.dynamic(
         ionClass = isAnimating.map(a => if (a) "ion-ios-pause" else "ion-ios-play"),
         tooltipTitle = isAnimating.map(a => if (a) "Stop animating graph" else "Animate graph"),
         onClickAction = _ => animate(),
       ),
-      // Forward button: left-click = next, right-click = {Next, Next Checkpoint, End}
+      // Undo button: left-click = undo, right-click = {Undo, Undo to checkpoint, Undo all}
       ToolbarButton(
-        "ion-ios-skipforward",
-        "Redo or apply next change (right-click for more options)",
+        "ion-ios-undo",
+        if (isMac) "Undo (⌘Z). Right-click for more options." else "Undo (Ctrl+Z). Right-click for more options.",
+        enabled = canStepBackward,
+        onClickAction = _ => undo(),
+        menuActions = () =>
+          Seq(
+            ToolbarButton.MenuAction("Undo", "Undo previous change", undo),
+            ToolbarButton.MenuAction("Undo to checkpoint", "Undo until previous checkpoint", undoMany),
+            ToolbarButton.MenuAction("Undo all", "Undo all changes", undoAll),
+          ),
+        closeOn = closeOn,
+      ),
+      // Redo button: left-click = redo, right-click = {Redo, Redo to checkpoint, Redo all}
+      ToolbarButton(
+        "ion-ios-redo",
+        // Ctrl+Shift+Z also redoes elsewhere; the tooltip names the one Windows and Linux users expect.
+        if (isMac) "Redo (⇧⌘Z). Right-click for more options." else "Redo (Ctrl+Y). Right-click for more options.",
         enabled = canStepForward,
         onClickAction = _ => redo(),
         menuActions = () =>
           Seq(
-            ToolbarButton.MenuAction("Next", "Redo or apply next change", redo),
-            ToolbarButton.MenuAction("Next Checkpoint", "Redo until next checkpoint", redoMany),
-            ToolbarButton.MenuAction("End", "Redo all changes", redoAll),
+            ToolbarButton.MenuAction("Redo", "Redo next change", redo),
+            ToolbarButton.MenuAction("Redo to checkpoint", "Redo until next checkpoint", redoMany),
+            ToolbarButton.MenuAction("Redo all", "Redo all changes", redoAll),
           ),
+        closeOn = closeOn,
       ),
       // Checkpoint button: left-click = create, right-click = navigate to checkpoint
       ToolbarButton(
@@ -103,6 +109,7 @@ object HistoryNavigationButtons {
         onClickAction = _ => makeCheckpoint(),
         menuActions = checkpointMenuItems,
         hasExtraOptions = checkpointMenuItemsAvailable,
+        closeOn = closeOn,
       ),
       // Data button: left-click = download history, right-click = {History Log, Snapshot, Graph, Upload}
       ToolbarButton(
@@ -119,6 +126,7 @@ object HistoryNavigationButtons {
             ToolbarButton
               .MenuAction("Upload History", "Upload a history log file", () => uploadInputEl.foreach(_.click())),
           ),
+        closeOn = closeOn,
       ),
       // Hidden file input for upload
       input(

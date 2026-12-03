@@ -30,7 +30,9 @@ object NodePopupContent {
   case class Fallback(element: HtmlElement) extends NodePopupContent
 }
 
+/** @param nodeId the canvas node whose properties the popup shows */
 case class NodePopupState(
+  nodeId: String,
   x: Double,
   y: Double,
   content: NodePopupContent,
@@ -894,6 +896,7 @@ object NodePropertiesPopup {
     submitQuery: String => Future[Unit],
     onBack: (Double, Double) => Unit,
     onRefreshProperties: (Double, Double) => Unit,
+    onEditingChange: Observer[Boolean],
     editDisabled: Option[String],
     searchTerm: Signal[String] = Val(""),
   ): HtmlElement = {
@@ -976,9 +979,14 @@ object NodePropertiesPopup {
       }
     }
 
+    // Only structured content has an edit mode; a fallback popup stays in view mode.
+    val modeVar = Var[Mode](Mode.View)
+
+    // A click outside closes the popup, except in edit mode, where it would lose unsaved edits:
+    // there Cancel, Apply and Back are the ways out.
     val onDocumentClick: js.Function1[dom.MouseEvent, Unit] = (e: dom.MouseEvent) =>
       for (el <- popupEl)
-        if (!el.contains(e.target.asInstanceOf[dom.Node]))
+        if (modeVar.now() == Mode.View && !el.contains(e.target.asInstanceOf[dom.Node]))
           closePopup()
 
     // Scroll events don't bubble, so listen in the capture phase to catch the
@@ -987,7 +995,6 @@ object NodePropertiesPopup {
 
     val bodyModifiers: List[Modifier[HtmlElement]] = state.content match {
       case NodePopupContent.Structured(data) =>
-        val modeVar = Var[Mode](Mode.View)
         val model = new EditModel(data)
         val idStr = data.idJson.asString.getOrElse(noSpaces.print(data.idJson))
         val editing = modeVar.signal.map(_ != Mode.View)
@@ -997,6 +1004,7 @@ object NodePropertiesPopup {
             val _ = dom.window.setTimeout(() => adjustPosition(), 0)
           },
           cls("editing") <-- editing,
+          editing --> onEditingChange,
           headerTag(
             cls := Styles.nodePropertiesPopupHeader,
             cursor := "grab",
@@ -1086,6 +1094,8 @@ object NodePropertiesPopup {
         document.removeEventListener("click", onDocumentClick)
         node.ref.removeEventListener("scroll", onScroll, useCapture = true)
         popupEl = None
+        // Unmounted mid-edit, the `editing` binder dies without reporting the end of edit mode.
+        onEditingChange.onNext(false)
       },
       bodyModifiers,
     )
