@@ -280,18 +280,18 @@ class SaslJaasConfigCodecSpec extends AnyFunSuite with Matchers {
 
   test("OAuthBearerAssertionLogin encoder redacts certFilePassword") {
     val login = OAuthBearerAssertionLogin(
-      clientId = "CC-700025-G091167-434564-DEV",
+      clientId = "example-client-id",
       certFile = "/etc/quine/client.jks",
       certFilePassword = Secret("super-secret-keystore-pw"),
       certAlias = Some("client-cert"),
       keyAlias = Some("client-key"),
-      resourceUri = "JPMC:URI:RS-102835-43568-gks-DEV",
-      discoveryUrl = "https://idadg2.jpmorganchase.com/adfs/.well-known/openid-configuration",
+      resourceUri = "urn:example:resource",
+      discoveryUrl = "https://adfs.example.com/adfs/.well-known/openid-configuration",
     )
     val json = login.asJson
 
     json.hcursor.get[String]("certFilePassword") shouldBe Right("Secret(****)")
-    json.hcursor.get[String]("clientId") shouldBe Right("CC-700025-G091167-434564-DEV")
+    json.hcursor.get[String]("clientId") shouldBe Right("example-client-id")
     json.hcursor.get[String]("certFile") shouldBe Right("/etc/quine/client.jks")
   }
 

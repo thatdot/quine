@@ -189,7 +189,7 @@ object OAuthBearerLogin {
 /** OAuth Bearer authentication via `private_key_jwt` client assertion (RFC 7521/7523).
   *
   * Used when the OAuth client is registered with a certificate rather than a shared secret
-  * (e.g. JPMC IDAnywhere "Confidential Client" with X509). The Quine-provided callback
+  * (e.g. a confidential client authenticated with an X.509 certificate). The Quine-provided callback
   * handler signs a JWT assertion with the private key from the supplied keystore and
   * exchanges it for a bearer token at the OIDC token endpoint.
   *

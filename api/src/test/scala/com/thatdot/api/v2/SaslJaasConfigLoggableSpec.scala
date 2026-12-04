@@ -84,23 +84,23 @@ class SaslJaasConfigLoggableSpec extends AnyFunSuite with Matchers {
 
   test("OAuthBearerAssertionLogin logs certFilePassword redacted while clientId, certFile, aliases, URIs are visible") {
     val login = OAuthBearerAssertionLogin(
-      clientId = "CC-700025-G091167-434564-DEV",
+      clientId = "example-client-id",
       certFile = "/etc/quine/client.jks",
       certFilePassword = Secret("super-secret-keystore-pw"),
       certAlias = Some("alpha"),
       keyAlias = Some("beta"),
-      resourceUri = "JPMC:URI:RS-102835-43568-gks-DEV",
-      discoveryUrl = "https://idadg2.jpmorganchase.com/adfs/.well-known/openid-configuration",
+      resourceUri = "urn:example:resource",
+      discoveryUrl = "https://adfs.example.com/adfs/.well-known/openid-configuration",
     )
     val logged = logSaslJaasConfig.safe(login)
 
     logged should include("""certFilePassword="****"""")
     logged should not include "super-secret-keystore-pw"
-    logged should include("""clientId="CC-700025-G091167-434564-DEV"""")
+    logged should include("""clientId="example-client-id"""")
     logged should include("""certFile="/etc/quine/client.jks"""")
     logged should include("""certAlias="alpha"""")
     logged should include("""keyAlias="beta"""")
-    logged should include("""resourceUri="JPMC:URI:RS-102835-43568-gks-DEV"""")
+    logged should include("""resourceUri="urn:example:resource"""")
   }
 
   test("OAuthBearerAssertionLogin certFilePassword is indistinguishable regardless of actual value") {
