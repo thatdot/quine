@@ -126,12 +126,22 @@ class StaleMultipleValuesSubscriptionTest extends AsyncFunSuite with BeforeAndAf
     for {
       _ <- wakeWithProperty(node, "running")
       sqId = startQuery("running", part)
-      subscriber = NodeSubscriber(hub, sqId, part.andThen.queryPartId)
-      _ = subscribe(node, subscriber, part)
+      // The hub runs the part that subscribes, because a node cancels a subscription whose answer reaches it for a
+      // part it does not run. Waking the hub registers the query's root there, through a message to itself that the
+      // second read is certain to follow.
+      _ <- stateOf(hub)
+      hubState <- stateOf(hub)
+      subscriber = NodeSubscriber(hub, sqId, part.queryPartId)
+      _ = subscribe(node, subscriber, part.andThen)
       state <- stateOf(node)
     } yield {
+      withClue("this query's states on the hub: ")(
+        statesOf(hubState, sqId).map(_.id) shouldBe Vector(part.queryPartId.toString),
+      )
       val registered = statesOf(state, sqId)
-      withClue("this query's states on the node: ")(registered.map(_.id) shouldBe Vector(part.queryPartId.toString))
+      withClue("this query's states on the node: ")(
+        registered.map(_.id) shouldBe Vector(part.andThen.queryPartId.toString),
+      )
       registered.head.subscribers shouldBe Set(subscriber.pretty(idProvider, logConfig))
     }
   }

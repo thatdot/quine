@@ -413,10 +413,11 @@ trait MultipleValuesStandingQueryBehavior
     sqState: MultipleValuesStandingQueryState,
   ): Unit = {
     // TODO: don't ignore the persistenceEffects Future!
-    def addToNodeSubscriberSet(): Future[Unit] =
+    def addToNodeSubscriberSet(): Future[Unit] = {
       // Updates the subscribers set in-place (within `multipleValuesStandingQueries`), returning true iff
       // the subscriber is new
-      if (subscription.subscribers.add(subscriber)) {
+      val isNewSubscriber = subscription.subscribers.add(subscriber)
+      if (isNewSubscriber) {
         // If the new subscriber is the end-user, shim in a MultipleValuesResultsReporter to deduplicate and manage
         // result groups for this query state
         subscriber match {
@@ -432,20 +433,33 @@ trait MultipleValuesStandingQueryBehavior
                 }
               }
         }
+      }
 
-        // Regardless of whether we were already tracking the state, give the new subscriber the
-        // currently-calculable results. Only the new subscriber: the others already have this group, and for a
-        // state whose answer depends on the subscriber, this group is not theirs to receive.
+      // Give the subscriber the currently-calculable results. Only this subscriber: the others already have this
+      // group, and for a state whose answer depends on the subscriber, this group is not theirs to receive.
+      //
+      // A node subscriber is answered even when already in the set. Its identity is its node, query and part, so a
+      // part that was discarded and then created again subscribes as the one it replaced, and this is the only answer
+      // the new part gets. A global subscriber is not: every wake subscribes it again, and the reporter of a
+      // supernode is rebuilt before the rows it has already reported are read back, so it would report them twice.
+      val owedAnswer = subscriber match {
+        case _: NodeSubscriber => true
+        case _: GlobalSubscriber => isNewSubscriber
+      }
+      if (owedAnswer) {
         val maybeResultGroup: Option[Seq[QueryContext]] = sqState.readResultsFor(subscriber, subscription)
         maybeResultGroup.foreach(subscription.reportUpdatedResultsTo(subscriber, _))
+      }
 
-        // finally, save the updated state (including the new subscription)
+      // finally, save the updated state (including the new subscription)
+      if (isNewSubscriber)
         persistMultipleValuesStandingQueryState(
           subscriber.globalId,
           query.queryPartId,
           Some(subscription -> sqState),
         )
-      } else Future.unit
+      else Future.unit
+    }
 
     @unused val persistenceEffects: Future[Unit] = sqState match {
       case reciprocal: cypher.EdgeSubscriptionReciprocalState if reciprocal.subscriberStore.isDefined =>
@@ -574,8 +588,8 @@ trait MultipleValuesStandingQueryBehavior
       }
 
     case newResult @ NewMultipleValuesStateResult(
-          fromQid @ _,
-          queryPartId @ _,
+          fromQid,
+          queryPartId,
           globalId,
           forQueryPartIdOpt,
           result @ _,
@@ -583,6 +597,15 @@ trait MultipleValuesStandingQueryBehavior
       val queryPartIdForResult = forQueryPartIdOpt.get // this is never `None` for node subscribers
       // Deliver the result to interested standing query state
       multipleValuesStandingQueries.get(globalId -> queryPartIdForResult) match {
+        case None if graph.standingQueries(namespace).exists(_.runningStandingQuery(globalId).isDefined) =>
+          // The part this result is for was discarded while the query kept running, and the sender still holds a
+          // state subscribed on its behalf: `discardStandingQueryPart` cancels nothing but a reciprocal's `andThen`.
+          // The sender was running a moment ago to send this, so cancelling it now costs one message and does not
+          // reach any node that has nothing to say.
+          fromQid ! CancelMultipleValuesSubscription(
+            NodeSubscriber(qid, globalId, queryPartIdForResult),
+            queryPartId,
+          )
         case None =>
           log.whenWarnEnabled {
             // Look up the relevant SQ part for logging purposes. If no part can be found for the provided ID,
@@ -667,10 +690,8 @@ trait MultipleValuesStandingQueryBehavior
     sqState match {
       case reciprocal: cypher.EdgeSubscriptionReciprocalState =>
         // A reciprocal subscribes to its `andThen` once, for as long as it exists, and this is where it stops
-        // existing. Left in place, that subscription is what a *re*-created reciprocal would collide with: its own
-        // subscription is the same value (the part id is derived from the constraints, so it is the same id),
-        // and the `andThen` skips a subscriber it already has, including the report that would have answered the
-        // new state. It would then hold no result at all until the `andThen` next changed on its own account.
+        // existing. Left in place, that subscription would keep the `andThen` state alive, reporting to a part that is
+        // no longer here.
         if (graph.standingQueries(namespace).exists(_.runningStandingQuery(key._1).isDefined))
           self ! CancelMultipleValuesSubscription(NodeSubscriber(qid, key._1, key._2), reciprocal.andThenId)
       case _ => ()
