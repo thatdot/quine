@@ -180,12 +180,13 @@ object Dependencies {
   val braceExpansionV = "5.0.12" // CVE-2026-14257, CVE-2026-102277
 
   /** Parent: monaco-editor [[monacoEditorV]]
-    * CVE-2026-65901, CVE-2026-109344, CVE-2026-109345, CVE-2026-116802, CVE-2026-116803, CVE-2026-116804
+    * CVE-2026-65901, CVE-2026-109344, CVE-2026-109345, CVE-2026-116802, CVE-2026-116803, CVE-2026-116804,
+    * CVE-2026-140391, CVE-2026-144292
     * Monaco bundles its own DOMPurify, so this version ships only because of the alias in each browser
     * project's common.webpack.config.js. On a Monaco update, check whether that alias and this override
     * are removable.
     */
-  val dompurifyV = "3.4.17"
+  val dompurifyV = "3.5.1"
 
   /** Parent: [[stoplightElementsV]]
     * Faker code never ends up in Quine, evidence being that this command prints 0:
@@ -206,7 +207,7 @@ object Dependencies {
   val minimatchV = "5.1.9" // CVE-2026-27903 & CVE-2026-27904
 
   /** Parent: @stoplight/elements [[stoplightElementsV]] */
-  val reactRouterDomV = "7.18.3"
+  val reactRouterDomV = "7.18.7" // CVE-2026-139994, CVE-2026-139995, CVE-2026-139996
 
   /** Parent: @stoplight/elements [[stoplightElementsV]] via @stoplight/yaml and openapi3-ts */
   val yamlV = "1.10.3" // CVE-2026-33532 (GHSA-48c2-rrv3-qjmp)
