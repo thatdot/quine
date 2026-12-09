@@ -1,7 +1,14 @@
 package com.thatdot.quine.app.config.errors
 
 import cats.data.NonEmptyList
-import pureconfig.error.{ConfigReaderFailure, ConfigReaderFailures, ConvertFailure, FailureReason, UnknownKey}
+import pureconfig.error.{
+  ConfigReaderFailure,
+  ConfigReaderFailures,
+  ConvertFailure,
+  FailureReason,
+  KeyNotFound,
+  UnknownKey,
+}
 
 /** Configuration for error message formatting */
 final case class ErrorFormatterConfig(
@@ -132,6 +139,20 @@ object ConfigError {
     }
   }
 
+  /** A key missing below the root, other than a required field: the path names the block, and the
+    * candidates are keys present there that look like misspellings of it.
+    */
+  final case class MissingKey(path: String, candidates: Set[String]) extends ConfigError {
+    override def format(config: ErrorFormatterConfig, context: StartupContext): String = {
+      val misspelled =
+        if (candidates.isEmpty) ""
+        else
+          "\nThe block has a similar key, possibly misspelled: " + candidates.toList.sorted.mkString("'", "', '", "'")
+      s"""Configuration error: Missing key '$path'.$misspelled
+         |${contextGuidance(context, config)}""".stripMargin
+    }
+  }
+
   /** Unclassified error - we couldn't parse/classify this failure.
     * Retains original failure for debugging.
     */
@@ -230,22 +251,33 @@ class ConfigErrorFormatter(
 object ConfigErrorFormatter {
 
   /** Classify failures that don't match known patterns.
-    * Parses the failure reason description and maps to appropriate ConfigError types.
+    * Parses the failure reason description and maps to appropriate ConfigError types. A failure the
+    * description cannot classify keeps its path, since a reason such as a validation message names only
+    * the key, not which block it is in: with several LLM profiles, `proxy.port must be a port number`
+    * alone does not say which profile to fix.
     */
   private def classifyUnknownFailure(reason: FailureReason, path: String): ConfigError = {
     val desc = reason.description
+    lazy val unclassified = ConfigError.UnclassifiedError(located(path, desc), None)
 
-    if (desc.contains("Expected type") || desc.contains("Wrong type")) {
-      val result = for {
-        found <- extractBetween(desc, "Found ", " ").orElse(extractBetween(desc, "found ", " "))
-        expected <- extractBetween(desc, "Expected type ", ".")
-      } yield ConfigError.Invalid(path, found, Set(expected))
+    reason match {
+      // pureconfig reports a missing key at the path of the block that lacks it
+      case KeyNotFound(key, candidates) =>
+        ConfigError.MissingKey(if (path.isEmpty) key else s"$path.$key", candidates)
+      case _ if desc.contains("Expected type") || desc.contains("Wrong type") =>
+        val result = for {
+          found <- extractBetween(desc, "Found ", " ").orElse(extractBetween(desc, "found ", " "))
+          expected <- extractBetween(desc, "Expected type ", ".")
+        } yield ConfigError.Invalid(path, found, Set(expected))
 
-      result.getOrElse(ConfigError.UnclassifiedError(desc, None))
-    } else {
-      ConfigError.UnclassifiedError(desc, None)
+        result.getOrElse(unclassified)
+      case _ => unclassified
     }
   }
+
+  /** The description, prefixed with where in the configuration it applies when that is known. */
+  private def located(path: String, description: String): String =
+    if (path.isEmpty) description else s"Configuration error at '$path': $description"
 
   /** Extract text between two markers (helper for parsing descriptions)
     * Returns None if start marker not found, Some(text) otherwise.

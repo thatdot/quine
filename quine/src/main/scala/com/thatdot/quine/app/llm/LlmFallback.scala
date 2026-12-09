@@ -8,8 +8,8 @@ import com.thatdot.common.logging.Log.{LazySafeLogging, LogConfig, Safe, SafeLog
 object LlmFallback extends LazySafeLogging {
 
   /** Run `run` against each client in turn, moving on only when [[LlmError.cannotServe]]. Any other error
-    * surfaces at once, named with its profile when the chain has several; when none could serve, one error
-    * names each profile and why it was passed over.
+    * surfaces at once, named with its profile when the chain has several, and followed by why each earlier
+    * profile was passed over; when none could serve, one error names each profile and why it was passed over.
     */
   def tryEach[C <: LlmClient, A](procedureName: String, clients: List[C])(run: C => Future[A])(implicit
     ec: ExecutionContext,
@@ -39,7 +39,7 @@ object LlmFallback extends LazySafeLogging {
               withException e,
             )
             go(next, more, failed :+ (client.name -> e))
-          case e: LlmError => Future.failed(named(client, e))
+          case e: LlmError => Future.failed(named(client, e, failed))
         }
       case Nil =>
         logged(client).recoverWith {
@@ -51,7 +51,7 @@ object LlmFallback extends LazySafeLogging {
               withException e,
             )
             Future.failed(noneCouldServe(failed :+ (client.name -> e)))
-          case e: LlmError => Future.failed(named(client, e))
+          case e: LlmError => Future.failed(named(client, e, failed))
         }
     }
     clients match {
@@ -63,11 +63,22 @@ object LlmFallback extends LazySafeLogging {
     }
   }
 
-  /** In a chain the query author named several profiles, so an error says which one it came from.
-    * The status and the cause ride along unchanged.
+  /** In a chain the query author named several profiles, so an error says which one it came from, and why
+    * each profile before it could not serve the call: without those, a profile that fell over, such as one
+    * whose proxy is down, leaves no trace in the error. The earlier messages are [[LlmError]] messages, the
+    * same text [[noneCouldServe]] surfaces. The status and the cause ride along unchanged.
     */
-  private def named(client: LlmClient, e: LlmError): LlmError =
-    LlmError(s"""profile "${client.name}": ${e.getMessage}""", e.kind, e.fault, e.status)(e.cause)
+  private def named(client: LlmClient, e: LlmError, passedOver: List[(String, LlmError)]): LlmError = {
+    val earlier = passedOver match {
+      case Nil => ""
+      case failures => ". Earlier profiles could not serve the call: " + describe(failures)
+    }
+    LlmError(s"""profile "${client.name}": ${e.getMessage}$earlier""", e.kind, e.fault, e.status)(e.cause)
+  }
+
+  /** Each profile with why it could not serve the call, in the order tried. */
+  private def describe(failures: List[(String, LlmError)]): String =
+    failures.map { case (name, e) => s""""$name" (${e.getMessage})""" }.mkString("; ")
 
   /** `Final`, since every profile is spent, with the fault the caller can act on: `Unavailable` if any profile
     * was, since waiting may help; else `BadResponse`, reachable only through a stopped pool, which needs an
@@ -77,8 +88,7 @@ object LlmFallback extends LazySafeLogging {
   private def noneCouldServe(failures: List[(String, LlmError)]): LlmError = {
     val faults = failures.map { case (_, e) => e.fault }.toSet
     LlmError(
-      "no profile could serve the call: " +
-      failures.map { case (name, e) => s""""$name" (${e.getMessage})""" }.mkString("; "),
+      "no profile could serve the call: " + describe(failures),
       LlmError.Kind.Final,
       if (faults(LlmError.Fault.Unavailable)) LlmError.Fault.Unavailable
       else if (faults(LlmError.Fault.BadResponse)) LlmError.Fault.BadResponse

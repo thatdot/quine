@@ -118,6 +118,16 @@ class LlmPromptTest extends CypherHarness("llm-prompt") {
         ExternalServiceException.Failure.BadResponse,
       ),
     )
+    // A final error after a fallback still says why the earlier profile was passed over
+    assertQueryExecutionFailure(
+      """CALL llm.prompt("ping", null, {profile: ["chat-down", "chat-refuses"]}) YIELD response RETURN response""",
+      ExternalServiceException(
+        "llm.prompt",
+        "profile \"chat-refuses\": the model declined the request: no. Earlier profiles could not serve the call: " +
+        "\"chat-down\" (the model endpoint did not answer within 10 seconds)",
+        ExternalServiceException.Failure.BadResponse,
+      ),
+    )
     // Alone, a size limit is the query's own fault, so it stays a Cypher error
     assertQueryExecutionFailure(
       """CALL llm.prompt("ping", null, {profile: "chat-small"}) YIELD response RETURN response""",

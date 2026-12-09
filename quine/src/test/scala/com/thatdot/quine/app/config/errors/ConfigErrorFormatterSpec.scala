@@ -6,9 +6,10 @@ import org.scalatest.wordspec.AnyWordSpec
 import org.scalatestplus.scalacheck.ScalaCheckPropertyChecks
 import pureconfig.ConfigSource
 import pureconfig.error._
+import software.amazon.awssdk.regions.Region
 
 import com.thatdot.quine.ScalaPrimitiveGenerators
-import com.thatdot.quine.app.config.QuineConfig
+import com.thatdot.quine.app.config.{PureconfigInstances, QuineConfig}
 
 class ConfigErrorFormatterSpec
     extends AnyWordSpec
@@ -171,6 +172,53 @@ class ConfigErrorFormatterSpec
       message should include("inside the 'quine' block")
       // Guard the regression: the bare description must never be the whole message body.
       message should not startWith "Unknown key."
+    }
+
+    "name the full path of a validation failure inside a nested block" in {
+      // A validation message names only its own key, so with several profiles the path is the one
+      // thing that says which profile to fix
+      val message = quineFormatter.messageFor(
+        loadFailures(
+          """quine.llm.profiles {
+            |  good { api { type = openai-chat }, base-url = "http://localhost:11434/v1", model = "m" }
+            |  bad { api { type = openai-chat }, base-url = "localhost:11434/v1", model = "m" }
+            |}""".stripMargin,
+        ),
+      )
+      message should startWith("Configuration error at 'quine.llm.profiles.bad.base-url': base-url must start with")
+      message should include("See: https://quine.io/docs/")
+    }
+
+    "name the full path of a missing key below the root" in {
+      val message = quineFormatter.messageFor(
+        loadFailures("""quine.llm.profiles.p { api { type = openai-chat }, base-url = "http://localhost/v1" }"""),
+      )
+      message should startWith("Configuration error: Missing key 'quine.llm.profiles.p.model'.")
+      message should not include "Key not found"
+    }
+
+    "suggest a present key that looks like a misspelling of a missing one" in {
+      val formatter = new ConfigErrorFormatter(quineFormatterConfig, StartupContext(None, None))
+      val failure = ConvertFailure(KeyNotFound("model", Set("modl")), None, "quine.llm.profiles.p")
+      formatter.messageFor(ConfigReaderFailures(failure)) shouldBe
+      """Configuration error: Missing key 'quine.llm.profiles.p.model'.
+        |The block has a similar key, possibly misspelled: 'modl'
+        |
+        |See: https://quine.io/docs/""".stripMargin
+    }
+
+    "name the path of a region typo and suggest the nearest region" in {
+      val failures = ConfigSource
+        .string("""ingest { region = "us-west-02" }""")
+        .at("ingest.region")
+        .load[Region](new PureconfigInstances {}.regionReader)
+        .swap
+        .getOrElse(fail("Expected pureconfig to reject the region"))
+      val message = quineFormatter.messageFor(failures)
+      message should startWith(
+        "Configuration error at 'ingest.region': Cannot convert 'us-west-02' to Region: did you mean us-west-2? " +
+        "The regions are af-south-1, ",
+      )
     }
 
     "handle unclassified errors by preserving description" in {
@@ -397,6 +445,19 @@ class ConfigErrorFormatterSpec
 }
 
 protected trait ConfigErrorFormatterHelpers {
+  val quineFormatterConfig: ErrorFormatterConfig = ErrorFormatterConfig(
+    expectedRootKey = "quine",
+    productName = "Quine",
+    requiredFields = Set.empty,
+    docsUrl = "https://quine.io/docs/",
+  )
+
+  val quineFormatter: ConfigErrorFormatter = new ConfigErrorFormatter(quineFormatterConfig, StartupContext(None, None))
+
+  /** The failures pureconfig reports loading `hocon` as a [[QuineConfig]], which the test expects to fail. */
+  def loadFailures(hocon: String): ConfigReaderFailures =
+    ConfigSource.string(hocon).load[QuineConfig].swap.getOrElse(throw new AssertionError(s"expected a failure: $hocon"))
+
   private def createConvertFailure(desc: String, path: String): ConvertFailure = {
     val reason = new FailureReason {
       override def description: String = desc

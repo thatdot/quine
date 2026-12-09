@@ -5,11 +5,13 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.pekko.util.Timeout
 
+import org.apache.commons.text.similarity.LevenshteinDistance
 import pureconfig.BasicReaders.stringConfigReader
 import pureconfig.error.{CannotConvert, UserValidationFailed}
 import pureconfig.generic.ProductHint
 import pureconfig.generic.semiauto.{deriveConvert, deriveEnumerationConvert}
 import pureconfig.{ConfigConvert, ConfigReader, ConfigWriter}
+import software.amazon.awssdk.regions.Region
 
 import com.thatdot.common.logging.Log.{LogConfig, RedactHide, RedactMethod}
 import com.thatdot.common.security.Secret
@@ -61,10 +63,35 @@ trait PureconfigInstances {
   implicit val portConvert: ConfigConvert[Port] =
     ConfigConvert[Int].xmap(i => Port(replacePortSpecialValue(i)), _.asInt)
 
-  import software.amazon.awssdk.regions.Region
   private val regions = Region.regions.asScala.map(r => r.id -> r).toMap
-  implicit val regionReader: ConfigReader[Region] = ConfigReader.fromNonEmptyString(s =>
-    regions.get(s.toLowerCase) toRight CannotConvert(s, "Region", "expected one of " + regions.keys.mkString(", ")),
-  )
+
+  /** The regions a typo message lists, sorted. Partition-wide pseudo-regions such as `aws-global` stay
+    * accepted but are not listed, since they name no place an endpoint runs.
+    */
+  private val listedRegionIds: List[String] = Region.regions.asScala.filterNot(_.isGlobalRegion).map(_.id).toList.sorted
+
+  /** Edits beyond this make a suggestion a guess, not a correction: `us-west-02` and `uswest2` are 1 and 2 away
+    * from `us-west-2`.
+    */
+  private val maxRegionSuggestionDistance = 3
+
+  /** The listed region nearest `id` by edit distance, if one is near enough to be a likely typo. */
+  private def nearestRegion(id: String): Option[String] =
+    listedRegionIds
+      .map(candidate => candidate -> LevenshteinDistance.getDefaultInstance.apply(id, candidate).intValue)
+      .minByOption { case (_, distance) => distance }
+      .collect { case (candidate, distance) if distance <= maxRegionSuggestionDistance => candidate }
+
+  implicit val regionReader: ConfigReader[Region] = ConfigReader.fromNonEmptyString { s =>
+    val id = s.toLowerCase
+    regions.get(id) toRight {
+      val listed = listedRegionIds.mkString(", ")
+      CannotConvert(
+        s,
+        "Region",
+        nearestRegion(id).fold(s"expected one of $listed")(near => s"did you mean $near? The regions are $listed"),
+      )
+    }
+  }
   implicit val regionWriter: ConfigWriter[Region] = ConfigWriter.toString(_.id)
 }

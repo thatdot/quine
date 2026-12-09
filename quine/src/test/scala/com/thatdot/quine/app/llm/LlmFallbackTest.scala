@@ -61,6 +61,57 @@ class LlmFallbackTest extends AnyFunSuite {
     assert(second.get() == 0)
   }
 
+  test("a final error after a fallback says why each earlier profile was passed over, in the order tried") {
+    val unreachable = LlmError(
+      "could not reach the model endpoint (StreamTcpException)",
+      LlmError.Kind.CannotServe,
+      LlmError.Fault.Unavailable,
+    )
+    val afterOne = LlmFallback.tryEach("llm.test", List(client("a"), client("b"))) { c =>
+      Future.failed(if (c.name == "a") timedOut else LlmError.refused("no"))
+    }
+    assert(
+      failure(afterOne) == LlmError(
+        "profile \"b\": the model declined the request: no. Earlier profiles could not serve the call: " +
+        "\"a\" (the model endpoint did not answer within 10 seconds)",
+        LlmError.Kind.Final,
+        LlmError.Fault.BadResponse,
+      ),
+      "the surfacing profile comes first, and its kind and fault are unchanged",
+    )
+
+    val afterTwo = LlmFallback.tryEach("llm.test", List(client("a"), client("b"), client("c"))) { c =>
+      Future.failed(c.name match {
+        case "a" => timedOut
+        case "b" => unreachable
+        case _ => LlmError.refused("no")
+      })
+    }
+    assert(
+      failure(afterTwo).getMessage ==
+        "profile \"c\": the model declined the request: no. Earlier profiles could not serve the call: " +
+        "\"a\" (the model endpoint did not answer within 10 seconds); " +
+        "\"b\" (could not reach the model endpoint (StreamTcpException))",
+    )
+  }
+
+  test("a final error from a middle profile lists only the profiles tried before it") {
+    val third = new AtomicInteger
+    val out = LlmFallback.tryEach("llm.test", List(client("a"), client("b"), client("c"))) { c =>
+      c.name match {
+        case "a" => Future.failed(timedOut)
+        case "b" => Future.failed(LlmError.refused("no"))
+        case _ => third.incrementAndGet(); Future.successful("pong")
+      }
+    }
+    assert(
+      failure(out).getMessage ==
+        "profile \"b\": the model declined the request: no. Earlier profiles could not serve the call: " +
+        "\"a\" (the model endpoint did not answer within 10 seconds)",
+    )
+    assert(third.get() == 0)
+  }
+
   test("the fault of a chain's aggregate error: waiting may help, then an operator must act, then the author") {
     val tooLarge = LlmError.promptTooLarge(2000, 1000)
     // The stopped pool is the one CannotServe failure with fault BadResponse, so this is the only
