@@ -1,5 +1,4 @@
 import Dependencies.*
-import scalajsbundler.util.JSON._
 import QuineSettings.*
 
 ThisBuild / resolvers += "thatDot maven" at "https://s3.us-west-2.amazonaws.com/com.thatdot.dependencies/release/"
@@ -362,10 +361,32 @@ lazy val `model-converters`: Project = project
     `quine-endpoints`.jvm,
   )
 
+/** Viewer for OpenAPI documents, implementing Quine's interactive docs page */
+lazy val `api-docs`: Project = project
+  .settings(commonSettings)
+  .enablePlugins(ScalaJSPlugin)
+  .settings(
+    libraryDependencies ++= Seq(
+      "org.scala-js" %%% "scalajs-dom" % scalajsDomV,
+      "org.scala-js" %%% "scala-js-macrotask-executor" % scalajsMacroTaskExecutorV,
+      "io.circe" %%% "circe-core" % circeV,
+      "io.circe" %%% "circe-parser" % circeV,
+      "com.raquo" %%% "laminar" % laminarV,
+      "org.scalatest" %%% "scalatest" % scalaTestV % Test,
+    ),
+    // This makes it so that including the generated JavaScript with a `<script>` tag automatically calls
+    // the main method (`com.thatdot.apidocs.readonly.Main.main`).
+    Compile / scalaJSUseMainModuleInitializer := true,
+    // Do not generate a source map while compiling.
+    Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    // Minify the generated JavaScript with Google's Closure Compiler.
+    Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withClosureCompilerIfAvailable(true)),
+  )
+
 // Quine web application
 lazy val `quine-browser`: Project = project
   .settings(commonSettings, visNetworkSettings, queryEditorSettings)
-  .dependsOn(`quine-endpoints`.js, `visnetwork-facade`, `quine-endpoints2`.js, `openapi-schema`.js)
+  .dependsOn(`api-docs`, `quine-endpoints`.js, `visnetwork-facade`, `quine-endpoints2`.js, `openapi-schema`.js)
   .enablePlugins(ScalaJSBundlerPlugin)
   .settings(
     libraryDependencies ++= Seq(
@@ -389,14 +410,10 @@ lazy val `quine-browser`: Project = project
       "buffer" -> "6.0.3",
       "stream-browserify" -> "3.0.0",
       "path-browserify" -> "1.0.1",
-      "process" -> "0.11.10",
     ),
     Compile / npmDependencies ++= Seq(
       "es6-shim" -> "0.35.7",
       "plotly.js" -> s"npm:plotly.js-strict-dist-min@${plotlyV}", // CSP-compliant strict bundle
-      "@stoplight/elements" -> stoplightElementsV,
-      "react" -> reactV, // Peer dependency of @stoplight/elements
-      "react-dom" -> reactV,
       "mkdirp" -> "1.0.0",
       "@coreui/coreui" -> coreuiV,
       "@coreui/icons" -> coreuiIconsV,
@@ -412,9 +429,6 @@ lazy val `quine-browser`: Project = project
     ),
     Compile / additionalNpmConfig := Map(
       "resolutions" -> yarnResolutions,
-      // Newer versions of @stoplight/elements depend on @scarf/scarf which reports analytics
-      // during `yarn install`. This line opts-out of this reporting.
-      "scarfSettings" -> obj("enabled" -> bool(false)),
     ),
     webpack / version := webpackV,
     webpackNodeArgs := nodeLegacySslIfAvailable,
@@ -439,7 +453,6 @@ lazy val `quine-browser`: Project = project
       "buffer" -> "6.0.3",
       "stream-browserify" -> "3.0.0",
       "path-browserify" -> "1.0.1",
-      "process" -> "0.11.10",
     ),
     useYarn := true,
     yarnExtraArgs := Seq("--frozen-lockfile"),

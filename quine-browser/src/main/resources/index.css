@@ -1,2 +1,5 @@
 @import "shared-resources/common.css";
 @import "shared-resources/query-editor.css";
+@import "api-docs/api-docs.css";
+@import "api-docs/api-docs-interactive.css";
+@import "shared-resources/api-docs-theme.css";

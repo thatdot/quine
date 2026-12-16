@@ -65,7 +65,7 @@ class QuineOssViews(
         case DocsV1 => "auto"
         case _ => "none"
       },
-      DocsV1View(options),
+      DocsV1View(options, deepLinksEnabled = router.currentPageSignal.map(_ == DocsV1)),
     ),
     div(
       position := "absolute",
@@ -82,7 +82,7 @@ class QuineOssViews(
         case DocsV2 => "auto"
         case _ => "none"
       },
-      DocsV2View(options),
+      DocsV2View(options, deepLinksEnabled = router.currentPageSignal.map(_ == DocsV2)),
     ),
   )
 

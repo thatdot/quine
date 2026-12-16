@@ -46,7 +46,10 @@ window.onload = function () {
   }
 
   quineBrowser.quineAppMount(document.getElementById("root"), {
-    initialQuery: decodeURIComponent(window.location.hash.replace(/^#/, "")),
+    // A hash that begins with "#/" links to an operation on the docs page.
+    initialQuery: window.location.hash.startsWith("#/")
+      ? ""
+      : decodeURIComponent(window.location.hash.replace(/^#/, "")),
     isQueryBarVisible: urlParams.get("interactive") != "false",
     layout: urlParams.get("layout") || "graph",
     queriesOverWs: urlParams.get("wsQueries") != "false",

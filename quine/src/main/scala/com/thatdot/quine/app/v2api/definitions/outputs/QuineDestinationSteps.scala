@@ -215,7 +215,7 @@ object QuineDestinationSteps {
       "Novelty base URLs, e.g. `http://host:8382`. Each is an independent Novelty instance; observations " +
       "are load-balanced across them. At least one is required.",
     )
-    @encodedExample("http://localhost:8382")
+    @encodedExample(List("http://localhost:8382"))
     @validate(Validator.minSize[String, List](1))
     endpoints: List[String],
     @description(

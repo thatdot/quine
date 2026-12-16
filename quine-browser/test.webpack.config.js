@@ -1,12 +1,11 @@
 // Webpack config for quine-browser's Scala.js test bundle.
 //
 // The app's `common.webpack.config.js` compiles the Monaco-based query editor from TypeScript
-// source and pulls in plotly/vis/Stoplight. None of that is reachable from the unit tests, but
+// source and pulls in plotly/vis. None of that is reachable from the unit tests, but
 // webpack resolves the `@JSImport`s anyway, and the TypeScript is what makes the test bundle fail
 // to parse. Stub those modules out instead: the tests exercise plain Scala logic, so an empty
 // object in their place is enough for the bundle to link.
 const path = require("path");
-const webpack = require("webpack");
 
 module.exports = {
   module: {
@@ -33,14 +32,10 @@ module.exports = {
       "NodeModules": path.resolve(__dirname, "node_modules"),
       "resources": path.resolve(__dirname, "../../../../src/main/resources"),
       "shared-resources": path.resolve(__dirname, "../../../../../shared-browser-resources"),
+      "api-docs": path.resolve(__dirname, "../../../../../api-docs/src/main/resources"),
     },
     extensions: ['.js', '.jsx'],
   },
-  plugins: [
-    new webpack.ProvidePlugin({
-      process: require.resolve("process/browser")
-    })
-  ],
   output: {
     filename: 'quine-browser-test-bundle.js',
   },
@@ -53,8 +48,6 @@ module.exports = {
         'vis',
         'plotly.js/dist/plotly',
         'plotly.js',
-        '@stoplight/elements',
-        '@stoplight/elements/web-components.min.js',
         '@coreui/coreui/dist/js/coreui.bundle.min.js',
         '@thatdot/query-editor',
       ];

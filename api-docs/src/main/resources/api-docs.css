@@ -1,0 +1,704 @@
+/* ==========================================================================
+   API documentation (Docs pages) — see com/thatdot/apidocs/readonly/ReadOnlyDocs.scala.
+   The parts that only interactive docs use are styled in api-docs-interactive.css.
+
+   These styles need no other stylesheet. A host page can change the theme by setting the
+   variables below on .api-docs, and gives .api-docs its width and its font family.
+   ========================================================================== */
+
+:where(.api-docs) {
+  --api-docs-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Text */
+  --api-docs-text: #0a295b;
+  --api-docs-text-muted: color-mix(in srgb, var(--api-docs-text) 60%, transparent);
+  --api-docs-text-faint: #acacc9;
+
+  /* Backgrounds */
+  --api-docs-bg: #f4f4f9;
+  --api-docs-surface: #fff;
+  --api-docs-subtle-bg: #e2e2ed;
+  --api-docs-hover-bg: #f4f4f9;
+  --api-docs-pressed-bg: #e7eaee;
+  --api-docs-shade-a: #e4e4ee;
+  --api-docs-shade-b: #f6f6fa;
+  --api-docs-header-shadow: 0 8px 10px -10px color-mix(in srgb, var(--api-docs-text) 35%, transparent);
+  --api-docs-box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+
+  /* Lines */
+  --api-docs-border: #dbdfe6;
+
+  /* Emphasis. Text on top of any of these colors is --api-docs-on-accent. */
+  --api-docs-accent: #1658b7;
+  --api-docs-success: #12a572;
+  --api-docs-warning: #b7791f;
+  --api-docs-danger: #c4453d;
+  --api-docs-method-patch: #7a5bb5;
+  --api-docs-method-other: #acacc9;
+  --api-docs-on-accent: #fff;
+
+  /* Code blocks */
+  --api-docs-code-bg: #0a295b;
+  --api-docs-code-text: #e8ecf5;
+  --api-docs-code-border: rgba(255, 255, 255, 0.3);
+
+  /* Alerts */
+  --api-docs-alert-danger-text: #671414;
+  --api-docs-alert-danger-bg: #f9d4d4;
+  --api-docs-alert-danger-border: #f2a9a9;
+  --api-docs-alert-warning-text: #764705;
+  --api-docs-alert-warning-bg: #feecc5;
+  --api-docs-alert-warning-border: #fcd88a;
+
+  /* Controls */
+  --api-docs-focus: #5856d6;
+  --api-docs-focus-border: color-mix(in srgb, var(--api-docs-focus) 50%, #fff);
+  --api-docs-focus-ring: 0 0 0 4px color-mix(in srgb, var(--api-docs-focus) 25%, transparent);
+  --api-docs-select-arrow: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23323a49' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+
+  --api-docs-row: 26px;
+
+  /* The height of anything on the host page that stays above the docs while they scroll. */
+  --api-docs-sticky-top: 0px;
+}
+
+.api-docs {
+  box-sizing: border-box;
+  background: var(--api-docs-bg);
+  color: var(--api-docs-text);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: start;
+}
+
+/* Plain elements. These rules are no more specific than a bare element selector, so every class
+   below overrides them. */
+:where(.api-docs) *,
+:where(.api-docs) *::before,
+:where(.api-docs) *::after {
+  box-sizing: border-box;
+}
+:where(.api-docs) :is(h2, h4, h5, h6) {
+  margin: 0 0 8px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: inherit;
+}
+:where(.api-docs) p {
+  margin: 0 0 16px;
+}
+:where(.api-docs) :is(ul, ol) {
+  margin: 0 0 16px;
+  padding: 0 0 0 32px;
+}
+:where(.api-docs) ul {
+  list-style: disc;
+}
+:where(.api-docs) ol {
+  list-style: decimal;
+}
+:where(.api-docs) a {
+  text-decoration: underline;
+}
+:where(.api-docs) pre {
+  overflow: auto;
+}
+:where(.api-docs) code {
+  font-family: var(--api-docs-font-mono);
+  font-size: 0.875em;
+  color: inherit;
+  word-wrap: break-word;
+}
+:where(.api-docs) svg {
+  vertical-align: middle;
+}
+:where(.api-docs) label {
+  display: inline-block;
+}
+:where(.api-docs) :is(input, button, select, textarea) {
+  margin: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+:where(.api-docs) :is(button, select) {
+  text-transform: none;
+}
+:where(.api-docs) button {
+  border-radius: 0;
+  -webkit-appearance: button;
+}
+:where(.api-docs) button:where(:not(:disabled)) {
+  cursor: pointer;
+}
+:where(.api-docs) button:where(:focus:not(:focus-visible)) {
+  outline: 0;
+}
+:where(.api-docs) textarea {
+  resize: vertical;
+}
+
+/* Text boxes and menus */
+.api-docs-input,
+.api-docs-select {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--api-docs-border);
+  border-radius: 4px;
+  background-color: var(--api-docs-bg);
+  color: var(--api-docs-text);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  appearance: none;
+  transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+.api-docs-input {
+  min-height: calc(1.5em + 10px);
+  background-clip: padding-box;
+}
+.api-docs-input::placeholder {
+  color: var(--api-docs-text-faint);
+  opacity: 1;
+}
+.api-docs-select {
+  padding-right: 36px;
+  background-image: var(--api-docs-select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 12px;
+  word-wrap: normal;
+}
+.api-docs-input:focus,
+.api-docs-select:focus {
+  border-color: var(--api-docs-focus-border);
+  outline: 0;
+  box-shadow: var(--api-docs-focus-ring);
+}
+.api-docs-select:-moz-focusring {
+  color: transparent;
+  text-shadow: 0 0 0 var(--api-docs-text);
+}
+
+/* Loading and failure */
+.api-docs-status {
+  padding: 48px 16px;
+  text-align: center;
+}
+.api-docs-status-text {
+  margin-top: 16px;
+  color: var(--api-docs-text-faint);
+}
+.api-docs-spinner {
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  border: 4px solid var(--api-docs-accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: api-docs-spin 0.75s linear infinite;
+}
+@keyframes api-docs-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.api-docs-alert {
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.api-docs-alert-danger {
+  border-color: var(--api-docs-alert-danger-border);
+  background: var(--api-docs-alert-danger-bg);
+  color: var(--api-docs-alert-danger-text);
+}
+
+/* The overview, or an operation's page */
+.api-docs-page {
+  padding: 0 24px 48px;
+}
+.api-docs-filter {
+  width: 260px;
+  margin-left: auto;
+  outline-offset: -2px;
+}
+.api-docs-filter::-webkit-search-cancel-button {
+  cursor: pointer;
+  filter: grayscale(1);
+}
+.api-docs-overview-op.deprecated .api-docs-overview-op-title {
+  text-decoration: line-through;
+}
+
+/* HTTP method badges */
+.api-docs-method {
+  flex: 0 0 auto;
+  display: inline-block;
+  min-width: 44px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--api-docs-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--api-docs-on-accent);
+  background: var(--api-docs-method-other);
+}
+.api-docs-method-get { background: var(--api-docs-success); }
+.api-docs-method-post { background: var(--api-docs-accent); }
+.api-docs-method-put { background: var(--api-docs-warning); }
+.api-docs-method-patch { background: var(--api-docs-method-patch); }
+.api-docs-method-delete { background: var(--api-docs-danger); }
+
+/* Page headings, matching the Streams page header row */
+.api-docs-page-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+}
+.api-docs-title {
+  margin-bottom: 0;
+  font-size: min(32px, calc(21.2px + 0.9vw));
+}
+.api-docs-version {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--api-docs-subtle-bg);
+  font-size: 12px;
+  font-family: var(--api-docs-font-mono);
+}
+.api-docs-badge-deprecated {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--api-docs-danger) 12%, transparent);
+  color: var(--api-docs-danger);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+/* Overview */
+.api-docs-overview {
+  max-width: 1100px;
+}
+.api-docs-overview .api-docs-section {
+  margin-top: 32px;
+  scroll-margin-top: calc(var(--api-docs-sticky-top) + 16px);
+}
+.api-docs-overview .api-docs-section-title {
+  margin-bottom: 0;
+}
+.api-docs-overview-group-description,
+.api-docs-overview-op {
+  padding: 8px;
+  border-bottom: 1px solid var(--api-docs-border);
+  color: var(--api-docs-text-faint);
+}
+.api-docs-overview-ops > :last-child {
+  border-bottom: none;
+}
+.api-docs-overview-op {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-decoration: none;
+}
+.api-docs-overview-op:hover,
+.api-docs-overview-op:focus {
+  background: var(--api-docs-subtle-bg);
+  color: var(--api-docs-text);
+  text-decoration: none;
+}
+.api-docs-overview-op:active {
+  background: var(--api-docs-pressed-bg);
+}
+.api-docs-overview-op-title {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+.api-docs-overview-op-path {
+  margin-left: auto;
+  color: var(--api-docs-text-muted);
+  font-family: var(--api-docs-font-mono);
+  font-size: 12px;
+}
+
+/* Operation page. Its header sticks to the top of the page's scroll area, so all of it stays in
+   reach while the page scrolls. */
+.api-docs-operation {
+  max-width: 1200px;
+}
+.api-docs-op-head {
+  position: sticky;
+  top: var(--api-docs-sticky-top);
+  z-index: 3;
+  margin: 0 -24px 12px;
+  padding: 10px 24px 10px;
+  background: var(--api-docs-bg);
+  box-shadow: var(--api-docs-header-shadow);
+}
+.api-docs-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  margin-bottom: 2px;
+  color: var(--api-docs-text-muted);
+  font-size: 13px;
+}
+.api-docs-breadcrumb a {
+  color: var(--api-docs-accent);
+  text-decoration: none;
+}
+.api-docs-breadcrumb a:hover {
+  text-decoration: underline;
+}
+.api-docs-op-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.api-docs-op-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 21.6px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.api-docs-request-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--api-docs-border);
+  border-radius: 6px;
+  background: var(--api-docs-surface);
+}
+.api-docs-request-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--api-docs-text);
+  font-family: var(--api-docs-font-mono);
+  font-size: 13px;
+  word-break: break-all;
+}
+.api-docs-operation-description {
+  margin-bottom: 8px;
+}
+.api-docs-small-select {
+  width: auto;
+  max-width: 50%;
+}
+.api-docs-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.api-docs-section {
+  margin-top: 24px;
+}
+.api-docs-section-title {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--api-docs-border);
+}
+.api-docs-section-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.api-docs-section-hint {
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: var(--api-docs-text-muted);
+}
+.api-docs-content-type {
+  font-family: var(--api-docs-font-mono);
+  font-size: 12px;
+  color: color-mix(in srgb, var(--api-docs-text) 70%, transparent);
+}
+
+/* Markdown rendered from descriptions */
+.api-docs-markdown:not(:last-child) {
+  margin-bottom: 8px;
+}
+.api-docs-markdown > :last-child {
+  margin-bottom: 0;
+}
+.api-docs-markdown p,
+.api-docs-markdown ul,
+.api-docs-markdown ol,
+.api-docs-markdown pre {
+  margin-bottom: 8px;
+}
+.api-docs-markdown code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--api-docs-subtle-bg);
+  color: var(--api-docs-text);
+  font-family: var(--api-docs-font-mono);
+  font-size: 0.85em;
+}
+.api-docs-markdown a {
+  color: var(--api-docs-accent);
+}
+.api-docs-markdown-heading {
+  font-size: 15px;
+  font-weight: 600;
+  margin-top: 12px;
+}
+.api-docs-code {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--api-docs-code-bg);
+  color: var(--api-docs-code-text);
+  font-family: var(--api-docs-font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* A `<pre>` block may hold a diagram, which wrapping would break. */
+.api-docs-preformatted {
+  white-space: pre;
+  overflow-x: auto;
+}
+
+/* Schema fields. Every field (and every array item or map entry) is a rounded box filled with
+   one of two greys; the shades alternate with each level of nesting so a field's children stand
+   out from it. A field's children sit inside its box, in .api-docs-prop-nested. */
+.api-docs-props,
+.api-docs-collection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.api-docs-box {
+  padding: 5px 10px 6px 8px;
+  border-radius: 8px;
+  box-shadow: var(--api-docs-box-shadow);
+}
+.api-docs-box.is-shade-a {
+  background: var(--api-docs-shade-a);
+}
+.api-docs-box.is-shade-b {
+  background: var(--api-docs-shade-b);
+}
+.api-docs-prop-nested {
+  margin: 6px 0 0 20px;
+}
+.api-docs-prop-nested:empty {
+  display: none;
+}
+.api-docs-prop-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  line-height: var(--api-docs-row);
+}
+.api-docs-prop-toggle,
+.api-docs-prop-toggle-spacer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 14px;
+  height: var(--api-docs-row);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--api-docs-text-muted);
+}
+.api-docs-prop-toggle svg {
+  transition: transform 0.15s ease;
+}
+.api-docs-prop.is-open > .api-docs-prop-head .api-docs-prop-toggle svg {
+  transform: rotate(90deg);
+}
+/* An expandable box toggles when its own background is clicked; boxes nested in it do not. */
+.api-docs-box {
+  cursor: default;
+}
+.api-docs-box.is-expandable {
+  cursor: pointer;
+}
+.api-docs-box.is-expandable > .api-docs-prop-nested {
+  cursor: default;
+}
+.api-docs-box.is-expandable:hover > .api-docs-prop-head .api-docs-prop-toggle {
+  color: var(--api-docs-accent);
+}
+.api-docs-prop-name {
+  font-family: var(--api-docs-font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+.api-docs-prop-type {
+  font-family: var(--api-docs-font-mono);
+  font-size: 12px;
+  color: var(--api-docs-text-muted);
+}
+.api-docs-prop-required {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--api-docs-danger);
+}
+.api-docs-param-in {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--api-docs-subtle-bg);
+  font-size: 11px;
+}
+.api-docs-prop-detail {
+  margin-left: 20px;
+  padding-bottom: 2px;
+  font-size: 13.5px;
+  color: color-mix(in srgb, var(--api-docs-text) 85%, transparent);
+}
+.api-docs-prop-detail:empty {
+  display: none;
+}
+.api-docs-prop-detail > .api-docs-markdown:not(:last-child),
+.api-docs-prop-detail .api-docs-markdown p:not(:last-child) {
+  margin-bottom: 6px;
+}
+.api-docs-prop-detail .api-docs-markdown p:last-child {
+  margin-bottom: 4px;
+}
+/* Descriptions nested in a field's box (such as the one under "Each item:") match the field's own description. */
+.api-docs-prop-nested .api-docs-markdown {
+  font-size: 13.5px;
+  color: color-mix(in srgb, var(--api-docs-text) 85%, transparent);
+}
+.api-docs-prop-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.api-docs-fact code {
+  margin-left: 4px;
+  font-family: var(--api-docs-font-mono);
+  color: var(--api-docs-text);
+}
+.api-docs-fact-label {
+  color: var(--api-docs-text-muted);
+}
+.api-docs-enum-chip {
+  padding: 0 6px;
+  line-height: 20px;
+  border: 1px solid var(--api-docs-border);
+  border-radius: 4px;
+  background: var(--api-docs-hover-bg);
+  color: var(--api-docs-text);
+  font-family: var(--api-docs-font-mono);
+  font-size: 12px;
+}
+.api-docs-schema-note {
+  margin: 4px 0;
+  font-size: 12.5px;
+  color: var(--api-docs-text-muted);
+}
+.api-docs-variant-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-height: var(--api-docs-row);
+  padding-bottom: 4px;
+}
+.api-docs-variant-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--api-docs-text-muted);
+}
+.api-docs-variant-select {
+  width: auto;
+  min-width: 180px;
+  height: var(--api-docs-row);
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 12.5px;
+}
+.api-docs-variant-single {
+  font-weight: 500;
+}
+
+/* Responses */
+.api-docs-status-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.api-docs-status-tab {
+  padding: 1px 10px;
+  border: 1px solid var(--api-docs-border);
+  border-radius: 12px;
+  background: var(--api-docs-surface);
+  color: var(--api-docs-text);
+  font-family: var(--api-docs-font-mono);
+  font-size: 12px;
+}
+.api-docs-status-tab.active.status-success { background: var(--api-docs-success); border-color: var(--api-docs-success); color: var(--api-docs-on-accent); }
+.api-docs-status-tab.active.status-info { background: var(--api-docs-accent); border-color: var(--api-docs-accent); color: var(--api-docs-on-accent); }
+.api-docs-status-tab.active.status-warning { background: var(--api-docs-warning); border-color: var(--api-docs-warning); color: var(--api-docs-on-accent); }
+.api-docs-status-tab.active.status-danger { background: var(--api-docs-danger); border-color: var(--api-docs-danger); color: var(--api-docs-on-accent); }
+.api-docs-collapsible {
+  margin-top: 8px;
+}
+.api-docs-collapsible-toggle {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--api-docs-accent);
+  font-size: 13px;
+}
+.api-docs-collapsible-toggle + * {
+  margin-top: 6px;
+}
+
+@media (max-width: 768px) {
+  .api-docs-page {
+    padding: 0 16px 32px;
+  }
+  .api-docs-filter {
+    width: 100%;
+  }
+  .api-docs-page-head {
+    flex-wrap: wrap;
+    padding: 12px 0;
+  }
+  .api-docs-op-head {
+    margin: 0 -16px 12px;
+    padding: 8px 16px;
+  }
+  .api-docs-request-bar {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .api-docs-input,
+  .api-docs-select {
+    transition: none;
+  }
+  .api-docs-spinner {
+    animation-duration: 1.5s;
+  }
+}

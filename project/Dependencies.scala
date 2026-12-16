@@ -49,7 +49,7 @@ object Dependencies {
   val kafkaClientsV = "4.4.0"
   val kindProjectorV = "0.13.4"
   val logbackV = "1.6.6"
-  val laminarV = "17.2.1"
+  val laminarV = "18.0.0-M5"
   val waypointV = "10.0.0-M7"
   val lz4JavaV = "1.14.0"
   // On update, check whether net.jpountz.lz4:lz4 exclusion in quine-mapdb-persistor is removable
@@ -82,7 +82,6 @@ object Dependencies {
   val memeid4sV = "0.8.0"
   val munitV = "1.3.6"
   val quineCommonV = "0.0.4"
-  val reactV = "17.0.2"
   val rocksdbV = "10.10.1.1"
   val scaffeineV = "5.3.0"
   val scalaCheckV = "1.20.0"
@@ -98,8 +97,6 @@ object Dependencies {
   val ayzaV = "10.1.2"
   // On update, check whether com.datastax.oss exclusion in quine-cassandra-persistor is removable
   val sigv4AuthCassandraPluginV = "4.0.9"
-  // On update, check whether any NPM Override Versions (below) are removable
-  val stoplightElementsV = "9.0.25"
   val sugarV = "2.0.6"
   val tapirV = "1.13.33"
   val ujsonCirceV = "3.3.1"
@@ -188,29 +185,11 @@ object Dependencies {
     */
   val dompurifyV = "3.5.1"
 
-  /** Parent: [[stoplightElementsV]]
-    * Faker code never ends up in Quine, evidence being that this command prints 0:
-    * {{{
-    * grep -c faker quine-enterprise-browser/target/scala-2.13/scalajs-bundler\
-    * /main/node_modules/@stoplight/elements/web-components.min.js
-    * }}}
-    */
-  val fakerV = "9.9.0"
-
-  /** Parent: @stoplight/elements [[stoplightElementsV]] via react-use */
-  val jsCookieV = "3.0.8" // CVE-2026-46625 (GHSA-qjx8-664m-686j)
-
-  /** Parents: [[stoplightElementsV]], [[webpackV]] */
+  /** Parent: [[webpackV]] */
   val lodashV = "4.18.1"
 
-  /** Parents: @stoplight/elements (stoplightElementsV), glob. */
+  /** Parent: glob. */
   val minimatchV = "5.1.9" // CVE-2026-27903 & CVE-2026-27904
-
-  /** Parent: @stoplight/elements [[stoplightElementsV]] */
-  val reactRouterDomV = "7.18.7" // CVE-2026-139994, CVE-2026-139995, CVE-2026-139996
-
-  /** Parent: @stoplight/elements [[stoplightElementsV]] via @stoplight/yaml and openapi3-ts */
-  val yamlV = "1.10.3" // CVE-2026-33532 (GHSA-48c2-rrv3-qjmp)
 
   // The yarn `resolutions` object forcing the patched versions above, shared by every browser
   // project's `Compile / additionalNpmConfig`. (Not scalajs-bundler's `npmResolutions` key, which
@@ -218,11 +197,7 @@ object Dependencies {
   val yarnResolutions: JSON = obj(
     "brace-expansion" -> str(braceExpansionV),
     "dompurify" -> str(dompurifyV),
-    "@faker-js/faker" -> str(fakerV),
-    "js-cookie" -> str(jsCookieV),
     "lodash" -> str(lodashV),
     "minimatch" -> str(minimatchV),
-    "react-router-dom" -> str(reactRouterDomV),
-    "yaml" -> str(yamlV),
   )
 }

@@ -149,8 +149,7 @@ case class OpenApiRenderer(isEnterprise: Boolean) {
          *
          * This means that if any other sibling schema fields have been set
          * (eg. for a `description`, `example`, etc.), we need to nest the
-         * schema reference object inside a `allOf` or `anyOf` field, depending
-         * on if we're using Swagger-UI or Stoplight Elements.
+         * schema reference object inside an `anyOf` field.
          * This is a FORK DIFFERENCE
          *
          * See <https://stackoverflow.com/a/41752575/3072788>.

@@ -7,9 +7,6 @@ import endpoints4s.algebra.Endpoints
   */
 trait EndpointsWithCustomErrorText extends Endpoints {
 
-  // note that the mailto: link for support is omitted here because
-  // stoplight does not correctly render mailto links.
-
   private val badRequestDoc =
     """Bad Request
 

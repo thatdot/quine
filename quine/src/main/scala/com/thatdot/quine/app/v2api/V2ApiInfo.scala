@@ -31,7 +31,7 @@ object V2ApiInfo {
     * an intentional act; a typo in an endpoint's .tag() call will fail linting rather than
     * silently creating a new group.
     *
-    * The order here controls sidebar group ordering in Stoplight Elements.
+    * The order here controls sidebar group ordering on the UI's API documentation page.
     */
   val globalTags: List[Tag] = List(
     "System Administration",

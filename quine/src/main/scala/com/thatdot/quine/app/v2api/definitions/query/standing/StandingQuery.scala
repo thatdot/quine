@@ -21,9 +21,8 @@ object StandingQuery {
     pattern: StandingQueryPattern,
     // Cannot get `@default` to work here, despite a working example in `DestinationSteps.Kafka#kafkaProperties`.
     @description(
-      s"""${StandingQueryResultWorkflow.apiTitle}s as named outputs. Defaults to an empty list (`[]`).
-         |The values are each:
-         |${StandingQueryResultWorkflow.apiDescription}""".stripMargin,
+      """Workflows that specify how standing query results are handled. Each result from this standing query gets
+        |processed by every workflow in this array.""".stripMargin,
     )
     outputs: Seq[StandingQueryResultWorkflow] = Seq.empty,
     @description("Whether or not to include cancellations in the results of this query.")

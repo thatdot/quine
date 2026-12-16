@@ -224,7 +224,7 @@ trait AdministrationRoutes
               |monitoring and operations (e.g. persistor type, webserver bind info, shard/memory limits).
               |
               |Credentials and other secrets are never included, regardless of what backs them in the underlying
-              |configuration. This does _not_ return the full configuration -- for that, use the config file(s) and
+              |configuration. This does *not* return the full configuration -- for that, use the config file(s) and
               |command line options this instance was started with directly.
               |""".stripMargin,
           ),

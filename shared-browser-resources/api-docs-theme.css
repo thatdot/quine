@@ -1,0 +1,21 @@
+/* ==========================================================================
+   The thatDot theme of the API documentation pages. The variables are declared
+   in public/api-docs/src/main/resources/api-docs.css.
+   ========================================================================== */
+
+.api-docs {
+  --api-docs-font-mono: var(--thatdot-font-mono);
+  --api-docs-text: var(--cui-body-color);
+  --api-docs-text-faint: var(--cui-secondary-color);
+  --api-docs-bg: var(--cui-body-bg);
+  --api-docs-subtle-bg: var(--cui-tertiary-bg);
+  --api-docs-hover-bg: var(--thatdot-gradient-end);
+  --api-docs-pressed-bg: var(--cui-secondary-bg);
+  --api-docs-border: var(--cui-border-color);
+  --api-docs-accent: var(--thatdot-brite-blue);
+  --api-docs-strong: var(--thatdot-dark-blue);
+  --api-docs-success: var(--thatdot-flow-green);
+  --api-docs-danger: var(--error-accent);
+  --api-docs-method-other: var(--thatdot-gray);
+  --api-docs-code-bg: var(--thatdot-dark-blue);
+}

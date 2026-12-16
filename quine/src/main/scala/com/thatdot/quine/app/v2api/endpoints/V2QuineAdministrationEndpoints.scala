@@ -576,7 +576,7 @@ trait V2QuineAdministrationEndpoints extends V2QuineEndpointDefinitions with Gra
           |monitoring and operations (e.g. persistor type, webserver bind info, shard/memory limits).""".asOneLine +
         "\n\n" +
         """Credentials and other secrets are never included, regardless of what backs them in the underlying
-          |configuration. This does <em>not</em> return the full configuration -- for that, use the config file(s)
+          |configuration. This does *not* return the full configuration -- for that, use the config file(s)
           |and command line options this instance was started with directly.""".asOneLine,
       )
       .out(statusCode(StatusCode.Ok))

@@ -1,4 +1,3 @@
-const webpack = require('webpack');
 const path = require("path");
 
 module.exports = {
@@ -93,6 +92,8 @@ module.exports = {
             // working dir (`<module>/target/scala-2.13/scalajs-bundler/main/`) that's
             // 5 levels up from public/quine-browser, landing at `public/`.
             "shared-resources": path.resolve(__dirname, "../../../../../shared-browser-resources"),
+            // The stylesheets of the API documentation pages — see `public/api-docs/`.
+            "api-docs": path.resolve(__dirname, "../../../../../api-docs/src/main/resources"),
         },
         extensions: ['.js', '.jsx', '.ts', '.tsx'],
         // The query editor package's TypeScript source imports its own modules with explicit
@@ -103,12 +104,6 @@ module.exports = {
             '.js': ['.ts', '.js']
         }
     },
-    plugins: [
-        // "process" is assumed by Stoplight elements to be available globally -- this is what the ProvidePlugin does
-        new webpack.ProvidePlugin({
-            process: require.resolve("process/browser")
-        })
-    ],
     output: {
         // The Monaco worker entry keeps a stable (un-hashed) filename: the worker URL is
         // referenced from compiled Scala.js code (QueryEditor.scala), which cannot know a
