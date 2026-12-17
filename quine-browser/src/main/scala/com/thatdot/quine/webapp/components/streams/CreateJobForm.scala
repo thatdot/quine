@@ -7,7 +7,7 @@ import io.circe.Json
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits._
 
 import com.thatdot.quine.openapi._
-import com.thatdot.quine.webapp.util.SignalSample
+import com.thatdot.quine.webapp.util.{BackgroundQueryRequest, SignalSample}
 
 /** Schema-driven, single-surface form for creating a scheduled job.
   *
@@ -43,6 +43,11 @@ object CreateJobForm {
     val nameVar = Var("")
     val formState = Var(Json.obj())
     val submit = new SubmitState
+
+    // Whether the user picked a destination. Not a gate on submitting — [[buildBody]] defaults
+    // one in — only what the note above the buttons says will happen.
+    val hasDestination: Signal[Boolean] =
+      formState.signal.map(actionOf(_).exists(BackgroundQueryRequest.destinationsOf(_).nonEmpty))
 
     val renderedSchema = createSchema
       .map(s => s.copy(properties = s.properties.map(_.removed("name"))))
@@ -89,7 +94,16 @@ object CreateJobForm {
       },
       ErrorAlert(submit.error.signal),
       div(
-        cls := "d-flex justify-content-end mt-3",
+        cls := "d-flex align-items-center justify-content-end mt-3",
+        child <-- hasDestination.map {
+          case true => emptyNode
+          case false =>
+            span(
+              cls := "small text-body-secondary me-auto",
+              "No destination set — each run will report its row count, but its results won't be " +
+              "written anywhere.",
+            )
+        },
         button(
           cls := "btn btn-secondary me-2",
           "Cancel",
@@ -120,12 +134,32 @@ object CreateJobForm {
     * `deepMerge` recurses into objects, so nesting `namespace` under `action` adds it to the
     * action the schema renderer built instead of replacing it — the query, destinations, and
     * discriminator all survive.
+    *
+    * A `BackgroundQuery` action with no destinations gets `Drop`, as the run-now forms do (see
+    * [[BackgroundQueryRequest.withDefaultDestination]]).
     */
-  private[streams] def buildBody(formState: Json, name: String, namespace: String): Json =
-    formState.deepMerge(
+  private[streams] def buildBody(formState: Json, name: String, namespace: String): Json = {
+    val merged = formState.deepMerge(
       Json.obj(
         "name" -> Json.fromString(name.trim),
         "action" -> Json.obj("namespace" -> Json.fromString(namespace)),
       ),
     )
+    actionOf(merged) match {
+      case Some(_) =>
+        merged.hcursor
+          .downField("action")
+          .withFocus(BackgroundQueryRequest.withDefaultDestination)
+          .top
+          .getOrElse(merged)
+      case None => merged
+    }
+  }
+
+  /** The form's `action`, when it is a `BackgroundQuery` — the only action that has destinations. */
+  private def actionOf(formState: Json): Option[Json] =
+    formState.hcursor
+      .downField("action")
+      .focus
+      .filter(_.hcursor.downField("type").as[String].contains("BackgroundQuery"))
 }

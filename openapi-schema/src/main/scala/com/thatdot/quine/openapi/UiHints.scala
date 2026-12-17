@@ -40,6 +40,11 @@ final case class UiHints(
   // sibling config field when that variant is chosen. Because a default may target a
   // field outside this schema's own properties, its keys are not drift-checked.
   defaults: Map[String, Json] = Map.empty,
+  // Array properties whose schema `minItems` the form ignores: they start with no
+  // boxes and every box can be removed. For a field the owning form fills in at
+  // submit when left empty — e.g. a background query's `destinations`, defaulted
+  // to `Drop` — so the API's minimum needn't be met in the form itself.
+  allowEmpty: Set[String] = Set.empty,
 )
 
 object UiHints {
@@ -93,6 +98,7 @@ object UiHintsSource {
         descriptions = c.downField("descriptions").as[Map[String, String]].getOrElse(Map.empty),
         placeholders = c.downField("placeholders").as[Map[String, String]].getOrElse(Map.empty),
         defaults = c.downField("defaults").as[Map[String, Json]].getOrElse(Map.empty),
+        allowEmpty = c.downField("allowEmpty").as[List[String]].getOrElse(Nil).toSet,
       ),
     )
   }
@@ -114,7 +120,7 @@ object UiHintsSource {
           // `defaults` is intentionally omitted: it may seed a field outside this schema's own
           // properties (e.g. a variant seeding a sibling config field), so it isn't validated here.
           val referenced = hints.order.toSet ++ hints.promote ++ hints.hide ++
-            hints.labels.keySet ++ hints.descriptions.keySet ++ hints.placeholders.keySet
+            hints.labels.keySet ++ hints.descriptions.keySet ++ hints.placeholders.keySet ++ hints.allowEmpty
           val unknown = referenced -- specFields
           if (unknown.nonEmpty)
             warn(

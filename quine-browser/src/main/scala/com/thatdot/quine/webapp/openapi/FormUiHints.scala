@@ -30,6 +30,10 @@ import com.thatdot.quine.openapi.UiHintsSource
   *                      declares none. Keyed on a discriminated variant (e.g. `NumberIterator`),
   *                      the create form seeds these when that variant is chosen — used to
   *                      pre-fill a sibling config field (`maxPerSecond`) the API leaves unset.
+  *   - `allowEmpty`   : array fields whose `minItems` the form ignores (no seeded boxes, all
+  *                      removable). The background-query schemas list `destinations`, which the
+  *                      server requires non-empty but every background-query form defaults to
+  *                      `Drop` at submit (see `BackgroundQueryRequest.withDefaultDestination`).
   *
   * Drift between these hints and the current spec is reported as a browser
   * console warning at startup (see [[UiHintsSource.checkDrift]]).
@@ -75,6 +79,7 @@ object FormUiHints {
       |  "BackgroundQueryDef": {
       |    "order": ["query", "destinations", "name", "statusExpiry", "parameters"],
       |    "promote": ["destinations"],
+      |    "allowEmpty": ["destinations"],
       |    "labels": {
       |      "statusExpiry": "Keep status for"
       |    },
@@ -90,6 +95,7 @@ object FormUiHints {
       |    "order": ["query", "destinations", "name", "parameters", "statusExpiry"],
       |    "promote": ["query", "destinations"],
       |    "hide": ["namespace"],
+      |    "allowEmpty": ["destinations"],
       |    "labels": {
       |      "statusExpiry": "Keep status for"
       |    },

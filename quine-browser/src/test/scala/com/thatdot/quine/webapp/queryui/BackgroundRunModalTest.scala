@@ -7,6 +7,7 @@ import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 
 import com.thatdot.quine.openapi.OpenApiParser
+import com.thatdot.quine.webapp.openapi.FormUiHints
 
 /** The run-in-background dialog builds its form from the live `BackgroundQueryDef` schema, so
   * what's worth pinning is that the schema it depends on has the shape the dialog assumes:
@@ -64,6 +65,13 @@ class BackgroundRunModalTest extends AnyFunSuite with Matchers with OptionValues
     items.discriminator.value.propertyName shouldBe "type"
     items.discriminator.value.mapping.value.keys should contain allOf ("Drop", "Kafka")
     items.oneOf.value should have size 2
+  }
+
+  test("the forms let `destinations` start empty despite its `minItems`") {
+    // Otherwise the renderer seeds a pre-selected destination, and the submit-time `Drop` default
+    // and the "No destination set" note never apply. `BackgroundQuery` is a job's action.
+    for (schema <- List("BackgroundQueryDef", "BackgroundQuery"))
+      FormUiHints.source.forSchema(schema).allowEmpty should contain("destinations")
   }
 
   test("stripping `query` leaves the fields the dialog does render") {

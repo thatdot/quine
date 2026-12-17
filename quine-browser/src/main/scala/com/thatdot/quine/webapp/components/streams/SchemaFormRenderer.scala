@@ -540,16 +540,22 @@ object SchemaFormRenderer {
         val addon = schemaName.flatMap(editorConfig.fieldAddons.forField(_, propName, path))
         // A field with a control beneath it takes the full width, so the control sits under it.
         val colClass = if (isSimpleField(propSchema, spec) && addon.isEmpty) "col-lg-6" else "col-12"
+        // An `allowEmpty` array drops its `minItems`, so [[renderArray]] neither seeds nor pins boxes,
+        // and isn't marked required: the owning form fills it in at submit when it's left empty.
+        val allowEmpty = hints.allowEmpty.contains(propName)
+        val fieldSchema =
+          if (allowEmpty) OpenApiParser.resolveNode(propSchema, spec.schemas).copy(minItems = None)
+          else propSchema
         div(
           cls := colClass,
           render(
-            propSchema,
+            fieldSchema,
             spec,
             path :+ propName,
             stateVar,
             editorConfig,
             depth + 1,
-            requiredFields.contains(propName),
+            requiredFields.contains(propName) && !allowEmpty,
             hints.labels.get(propName),
             hints.descriptions.get(propName),
             hints.placeholders.get(propName),

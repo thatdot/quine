@@ -67,6 +67,30 @@ class CreateJobFormTest extends AnyFunSuite with Matchers with OptionValues {
       .as[String] shouldBe Right("current")
   }
 
+  test("a background-query action with no destinations defaults to Drop") {
+    val withoutDestinations = renderedForm.replace(
+      """,
+      |    "destinations": [{"type": "Drop"}]""".stripMargin,
+      "",
+    )
+    val emptyDestinations = renderedForm.replace("""[{"type": "Drop"}]""", "[]")
+    for (form <- List(withoutDestinations, emptyDestinations))
+      body(formState = form).hcursor
+        .downField("action")
+        .downField("destinations")
+        .as[List[Json]] shouldBe Right(List(Json.obj("type" -> Json.fromString("Drop"))))
+  }
+
+  test("a destination the user configured is sent as-is") {
+    val kafka = renderedForm.replace("""{"type": "Drop"}""", """{"type": "Kafka", "topic": "out"}""")
+    body(formState = kafka).hcursor
+      .downField("action")
+      .downField("destinations")
+      .as[List[Json]] shouldBe Right(
+      List(Json.obj("type" -> Json.fromString("Kafka"), "topic" -> Json.fromString("out"))),
+    )
+  }
+
   test("no other top-level keys are invented") {
     body().hcursor.keys.map(_.toSet).value shouldBe Set("schedule", "action", "updateIfExists", "name")
   }
