@@ -344,7 +344,7 @@ class RecipeTest extends AnyFunSuite with EitherValues {
   test("recipe canonical name") {
     val invalidShortName: String = "somethingElse"
     val validShortName: String = "wikipedia"
-    val url: String = "https://raw.githubusercontent.com/thatdot/quine/main/quine/recipes/ethereum.yaml"
+    val url: String = "https://data.thatdot.com/recipes/ethereum/ethereum.yaml"
     val fileName: String = "wikipedia.yaml"
 
     // Currently, the getCanonicalName function does not distinguish between a "valid" or "invalid" canonical name.

@@ -1,9 +1,18 @@
 package com.thatdot.quine.app
 
-import java.io.{File, FileNotFoundException}
-import java.net.HttpURLConnection.{HTTP_MOVED_PERM, HTTP_MOVED_TEMP}
-import java.net.{HttpURLConnection, MalformedURLException, URL, URLEncoder}
+import java.io.{File, FileNotFoundException, InputStream}
+import java.net.HttpURLConnection.{HTTP_MOVED_PERM, HTTP_MOVED_TEMP, HTTP_NOT_FOUND, HTTP_OK}
+import java.net.{
+  ConnectException,
+  HttpURLConnection,
+  MalformedURLException,
+  SocketTimeoutException,
+  URL,
+  URLEncoder,
+  UnknownHostException,
+}
 
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.util.Using
 import scala.util.control.Exception.catching
 
@@ -84,6 +93,12 @@ object RecipeLoader {
   val recipeFileExtensions: List[String] = List(".json", ".yaml", ".yml")
   private val recipeRedirectServiceUrlPrefix = "https://recipes.quine.io/"
   private val requiredRecipeContentUrlPrefix = "https://raw.githubusercontent.com/thatdot/quine/main/"
+  private val recipePagesUrl = "https://quine.io/recipes"
+
+  // A recipe is one small file, so both limits are generous. They are there so that a server which stops
+  // answering ends startup with an error instead of holding it forever.
+  private val recipeConnectTimeout: FiniteDuration = 10.seconds
+  private val recipeReadTimeout: FiniteDuration = 30.seconds
 
   /** Detect the version from a parsed JSON document */
   def detectVersion(json: Json): Either[String, Int] =
@@ -106,54 +121,105 @@ object RecipeLoader {
           .leftMap(refusal => refusal.summary +: refusal.violations.map(v => s"${v.field}: ${v.description}"))
       }
 
-  /** Resolve a recipe identifying string to a URL */
-  def resolveToUrl(recipeIdentifyingString: String): Either[Seq[String], URL] =
-    catching(classOf[MalformedURLException]).opt(new URL(recipeIdentifyingString)) match {
-      case Some(url: URL) =>
-        Right(url)
-      case None if recipeFileExtensions.exists(recipeIdentifyingString.toLowerCase.endsWith(_)) =>
-        Right(new File(recipeIdentifyingString).toURI.toURL)
-      case None =>
-        val recipeIdentifyingStringUrlEncoded: String =
-          URLEncoder.encode(recipeIdentifyingString, "UTF-8")
-        val urlToRedirectService = new URL(recipeRedirectServiceUrlPrefix + recipeIdentifyingStringUrlEncoded)
-        implicit val releaseableHttpURLConnection: Using.Releasable[HttpURLConnection] =
-          (resource: HttpURLConnection) => resource.disconnect()
-        Using(urlToRedirectService.openConnection.asInstanceOf[HttpURLConnection]) { http: HttpURLConnection =>
-          http.setInstanceFollowRedirects(false)
-          http.getResponseCode match {
-            case HTTP_MOVED_PERM =>
-              val location = http.getHeaderField("Location")
-              if (!location.startsWith(requiredRecipeContentUrlPrefix))
-                Left(Seq(s"Unexpected redirect URL $location"))
-              else
-                Right(new URL(location))
-            case HTTP_MOVED_TEMP =>
-              Left(Seq(s"Recipe $recipeIdentifyingString does not exist; please visit https://quine.io/recipes"))
-            case c @ _ => Left(Seq(s"Unexpected response code $c from URL $urlToRedirectService"))
-          }
-        }.toEither.left.map(e => Seq(e.toString)).joinRight
+  /** The URL a recipe identifying string names, or None when it is a recipe canonical name:
+    * 1. A string that is a valid URL is a URL
+    * 2. A string that is not a valid URL and ends with .json, .yaml, or .yml is a local file
+    * 3. Any other string is a recipe canonical name
+    */
+  private[app] def locate(recipeIdentifyingString: String): Option[URL] =
+    catching(classOf[MalformedURLException]).opt(new URL(recipeIdentifyingString)).orElse {
+      if (recipeFileExtensions.exists(recipeIdentifyingString.toLowerCase.endsWith(_)))
+        Some(new File(recipeIdentifyingString).toURI.toURL)
+      else None
     }
 
+  /** Sent with a lookup by name, so the recipe service can tell which releases still use it */
+  private def userAgent(product: ProductVersion): String = s"Quine/${QuineBuildInfo.version} (${product.slug})"
+
+  private def parseYaml(inStream: InputStream): Either[Seq[String], Json] =
+    circe.yaml.v12.Parser.default.parse(new YamlUnicodeReader(inStream)).leftMap(e => Seq(showError.show(e)))
+
+  /** What to tell the user when `server`, the one at `url`, could not be reached or stopped answering */
+  private def describeFailure(server: String, url: URL)(e: Throwable): String = {
+    val where = s"$server at ${url.getProtocol}://${url.getAuthority}"
+    e match {
+      case _: SocketTimeoutException => s"${where.capitalize} did not answer in time"
+      case _: ConnectException | _: UnknownHostException => s"Could not connect to $where"
+      case other => other.toString
+    }
+  }
+
   /** Load JSON from a URL */
-  def loadJson(url: URL): Either[Seq[String], Json] =
+  def loadJson(url: URL): Either[Seq[String], Json] = loadJson(url, recipeReadTimeout)
+
+  private def loadJson(url: URL, readTimeout: FiniteDuration): Either[Seq[String], Json] = {
+    def open(): InputStream = {
+      val connection = url.openConnection
+      connection.setConnectTimeout(recipeConnectTimeout.toMillis.toInt)
+      connection.setReadTimeout(readTimeout.toMillis.toInt)
+      connection.getInputStream
+    }
     Either
-      .catchNonFatal(
-        Using.resource(url.openStream)(inStream =>
-          circe.yaml.v12.Parser.default.parse(new YamlUnicodeReader(inStream)).leftMap(e => Seq(showError.show(e))),
-        ),
-      )
+      .catchNonFatal(Using.resource(open())(parseYaml))
       .leftMap {
         case _: FileNotFoundException => Seq(s"Cannot find recipe file at ${url.getFile}")
-        case e => Seq(e.toString)
+        case e => Seq(describeFailure("the server", url)(e))
       }
       .flatten
+  }
+
+  /** Look a recipe up by canonical name. The recipe service answers in one of these ways:
+    *  - 200: the body is the recipe
+    *  - 301: the recipe is at the redirect location, which must be under `contentUrlPrefix`
+    *  - 404: there is no recipe with this name
+    *  - 302: also no recipe with this name. Only the link service that `recipes.quine.io` first pointed at
+    *    answers this way, with a redirect to its broken-links page, so this case can go once the name
+    *    no longer points at that service
+    *
+    * The lookup and the fetch a 301 leads to each give up after `readTimeout` without an answer.
+    */
+  private[app] def loadJsonByName(
+    canonicalName: String,
+    product: ProductVersion,
+    serviceUrlPrefix: String = recipeRedirectServiceUrlPrefix,
+    contentUrlPrefix: String = requiredRecipeContentUrlPrefix,
+    readTimeout: FiniteDuration = recipeReadTimeout,
+  ): Either[Seq[String], Json] = {
+    val serviceUrl = new URL(serviceUrlPrefix + URLEncoder.encode(canonicalName, "UTF-8"))
+    implicit val releaseableHttpURLConnection: Using.Releasable[HttpURLConnection] =
+      (resource: HttpURLConnection) => resource.disconnect()
+    Using(serviceUrl.openConnection.asInstanceOf[HttpURLConnection]) { http: HttpURLConnection =>
+      http.setInstanceFollowRedirects(false)
+      http.setConnectTimeout(recipeConnectTimeout.toMillis.toInt)
+      http.setReadTimeout(readTimeout.toMillis.toInt)
+      http.setRequestProperty("User-Agent", userAgent(product))
+      val location = Option(http.getHeaderField("Location"))
+      http.getResponseCode match {
+        case HTTP_OK =>
+          Using.resource(http.getInputStream)(parseYaml)
+        case HTTP_MOVED_PERM =>
+          location.filter(_.startsWith(contentUrlPrefix)) match {
+            case Some(recipeUrl) => loadJson(new URL(recipeUrl), readTimeout)
+            case None => Left(Seq(s"Unexpected redirect URL ${location.getOrElse("(none)")}"))
+          }
+        case HTTP_MOVED_TEMP | HTTP_NOT_FOUND =>
+          Left(Seq(s"Recipe $canonicalName does not exist; please visit $recipePagesUrl"))
+        case c @ _ => Left(Seq(s"Unexpected response code $c from URL $serviceUrl"))
+      }
+    }.toEither.left.map(e => Seq(describeFailure("the recipe service", serviceUrl)(e))).joinRight
+  }
+
+  /** Load the JSON of the recipe that a recipe identifying string names (see [[locate]]) */
+  def loadRecipeJson(recipeIdentifyingString: String, product: ProductVersion): Either[Seq[String], Json] =
+    if (recipeIdentifyingString.trim.isEmpty)
+      Left(Seq(s"No recipe was named: give a recipe name, a file or a URL. Recipes are listed at $recipePagesUrl"))
+    else
+      locate(recipeIdentifyingString).fold(loadJsonByName(recipeIdentifyingString, product))(loadJson(_))
 
   /** Get a recipe (V1 or V2) with automatic version detection, for a product to run */
   def getAny(recipeIdentifyingString: String, product: ProductVersion): Either[Seq[String], Recipe] =
     for {
-      url <- resolveToUrl(recipeIdentifyingString)
-      json <- loadJson(url)
+      json <- loadRecipeJson(recipeIdentifyingString, product)
       version <- detectVersion(json).leftMap(Seq(_))
       recipe <- version match {
         case 1 =>
@@ -636,79 +702,27 @@ object RecipeV1 {
       Validated.valid(input)
     }
 
-  val recipeFileExtensions: List[String] = List(".json", ".yaml", ".yml")
-
   /** Synchronously maps a string that identifies a Recipe to the actual Recipe
     * content as a parsed and validated document.
     *
-    * The string is resolved as follows:
-    * 1. A string that is a valid URL is determined to be a URL
-    * 2. A string that is not a valid URL and ends with .json, .yaml, or .yml is determined to be a local file
-    * 3. Any other string is determined to be a Recipe canonical name
-    *
-    * Recipe canonical name is resolved to URL at githubusercontent.com
-    * via URL redirect service at recipes.quine.io.
+    * The string is a URL, a local file or a Recipe canonical name: see [[RecipeLoader.locate]].
+    * A canonical name is looked up at the recipe service: see [[RecipeLoader.loadJsonByName]].
     *
     * Any errors are converted to a sequence of user-facing messages.
     */
-
-  def get(recipeIdentifyingString: String): Either[Seq[String], RecipeV1] = {
-    val recipeRedirectServiceUrlPrefix = "https://recipes.quine.io/"
-    val requiredRecipeContentUrlPrefix = "https://raw.githubusercontent.com/thatdot/quine/main/"
+  def get(recipeIdentifyingString: String): Either[Seq[String], RecipeV1] =
     for {
-      urlToRecipeContent <- catching(classOf[MalformedURLException]).opt(new URL(recipeIdentifyingString)) match {
-        case Some(url: URL) =>
-          Right(url)
-        case None if recipeFileExtensions exists (recipeIdentifyingString.toLowerCase.endsWith(_)) =>
-          Right(new File(recipeIdentifyingString).toURI.toURL)
-        case None =>
-          val recipeIdentifyingStringUrlEncoded: String =
-            URLEncoder.encode(recipeIdentifyingString, "UTF-8")
-          val urlToRedirectService = new URL(recipeRedirectServiceUrlPrefix + recipeIdentifyingStringUrlEncoded)
-          implicit val releaseableHttpURLConnection: Using.Releasable[HttpURLConnection] =
-            (resource: HttpURLConnection) => resource.disconnect()
-          Using(urlToRedirectService.openConnection.asInstanceOf[HttpURLConnection]) { http: HttpURLConnection =>
-            http.setInstanceFollowRedirects(false)
-            http.getResponseCode match {
-              case HTTP_MOVED_PERM =>
-                val location = http.getHeaderField("Location")
-                if (!location.startsWith(requiredRecipeContentUrlPrefix))
-                  Left(Seq(s"Unexpected redirect URL $location"))
-                else
-                  Right(new URL(location))
-              // Redirect service indicates not found using HTTP 302 Temporary Redirect
-              case HTTP_MOVED_TEMP =>
-                Left(Seq(s"Recipe $recipeIdentifyingString does not exist; please visit https://quine.io/recipes"))
-              case c @ _ => Left(Seq(s"Unexpected response code $c from URL $urlToRedirectService"))
-            }
-          }.toEither.left.map(e => Seq(e.toString)).joinRight
-      }
-      json <- Either
-        .catchNonFatal(
-          Using.resource(urlToRecipeContent.openStream)(inStream =>
-            circe.yaml.v12.Parser.default.parse(new YamlUnicodeReader(inStream)).leftMap(e => Seq(showError.show(e))),
-          ),
-        )
-        .leftMap {
-          case _: FileNotFoundException => Seq(s"Cannot find recipe file at ${urlToRecipeContent.getFile}")
-          case e => Seq(e.toString)
-        }
-        .flatten
+      json <- RecipeLoader.loadRecipeJson(recipeIdentifyingString, ProductVersion.Oss)
       recipe <- fromJson(json).leftMap(_.toList.map(showError.show))
       _ <- validateRecipeCurrentVersion(recipe)
     } yield recipe
-  }
 
   /** Get the Recipe's canonical name if one was used.
     * @return The string value of the canonical recipe name if one was used, or None if a URL or file was
     *         specified directly.
     */
   def getCanonicalName(recipeIdentifyingString: String): Option[String] =
-    catching(classOf[MalformedURLException]).opt(new URL(recipeIdentifyingString)) match {
-      case Some(_) => None
-      case None if recipeFileExtensions exists (recipeIdentifyingString.toLowerCase.endsWith(_)) => None
-      case None => Some(recipeIdentifyingString)
-    }
+    Some(recipeIdentifyingString).filter(RecipeLoader.locate(_).isEmpty)
 
   def validateRecipeCurrentVersion(recipe: RecipeV1): Either[Seq[String], RecipeV1] = Either.cond(
     recipe.isVersion(currentVersion),
