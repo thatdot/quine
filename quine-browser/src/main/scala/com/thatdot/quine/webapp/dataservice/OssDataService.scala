@@ -9,7 +9,6 @@ import com.raquo.airstream.eventbus.EventBus
 import com.raquo.airstream.ownership.ManualOwner
 import com.raquo.airstream.state.{Val, Var}
 import io.circe.Json
-import org.scalajs.dom
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits._
 
 import com.thatdot.quine.routes.exts.NamespaceParameter
@@ -21,7 +20,7 @@ import com.thatdot.quine.routes.{
   UiNodeAppearance,
   UiNodeQuickQuery,
 }
-import com.thatdot.quine.webapp.util.{Pot, QuineApiClient}
+import com.thatdot.quine.webapp.util.{BrowserData, Pot, QuineApiClient}
 import com.thatdot.quine.webapp.v2api.V2ApiTypes.{
   V2BackgroundQueryStatus,
   V2BackpressureSnapshot,
@@ -405,28 +404,20 @@ class OssDataService(protected val clientRoutes: ClientRoutes, protected val use
     private val KeyPrefix = "thatdot.explorer.enabledTaps."
 
     def load(namespace: String): Set[String] =
-      try Option(dom.window.sessionStorage.getItem(KeyPrefix + namespace))
+      BrowserData.session
+        .get(KeyPrefix + namespace)
         .filter(_.nonEmpty)
         .flatMap(io.circe.parser.decode[Vector[String]](_).toOption)
         .map(_.toSet)
         .getOrElse(Set.empty)
-      catch {
-        case e: scala.scalajs.js.JavaScriptException =>
-          dom.console.warn(s"Failed to load enabled taps from sessionStorage: ${e.getMessage}")
-          Set.empty
-      }
 
     def save(namespace: String, names: Set[String]): Unit =
-      try if (names.isEmpty) dom.window.sessionStorage.removeItem(KeyPrefix + namespace)
+      if (names.isEmpty) BrowserData.session.remove(KeyPrefix + namespace)
       else
-        dom.window.sessionStorage.setItem(
+        BrowserData.session.set(
           KeyPrefix + namespace,
           Json.fromValues(names.toList.sorted.map(Json.fromString)).noSpaces,
         )
-      catch {
-        case e: scala.scalajs.js.JavaScriptException =>
-          dom.console.warn(s"Failed to save enabled taps to sessionStorage: ${e.getMessage}")
-      }
   }
 
   /** Wiretap runtime: one [[WiretapStore]] per graph namespace, renewed when the current

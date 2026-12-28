@@ -26,10 +26,12 @@ import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits._
 import com.thatdot.quine.routes.UiEdge
 import com.thatdot.quine.webapp.History
 import com.thatdot.quine.webapp.resultspanel.cards.CardSnapshot
+import com.thatdot.quine.webapp.util.BrowserData
 
 // Per-tab, per-namespace persistence for the graph explorer, backed by IndexedDB. Keys are
-// "$tabId:$nsKey", where tabId lives in sessionStorage (stable across reloads) paired with an
-// exclusive Web Lock held for the page's lifetime as the tab-liveness signal. Duplicating a
+// "$tabId:$nsKey" in the signed-in user's scope (`BrowserData.key`), where tabId lives in
+// sessionStorage (stable across reloads) paired with an exclusive Web Lock held for the
+// page's lifetime as the tab-liveness signal. Duplicating a
 // tab clones sessionStorage, so the duplicate inherits the id — the still-held lock is how we
 // detect that and fork the duplicate onto a fresh id with a copy of the state (see
 // `tabIdReady`). Closed tabs never clean up their own entries, so purgeStale is the only GC
@@ -176,16 +178,13 @@ object FullSnapshot {
 
 object ExplorerStore {
 
-  private val DbName = "thatdot.explorer"
-  private val DbVersion = 1d
-  private val StoreName = "snapshots"
+  import SnapshotDb.StoreName
+
   private val TabIdKey = "thatdot.explorer.tabId"
   private val LockPrefix = "thatdot.explorer.tab."
   // Snapshots older than this are GC'd by purgeStale; the usual source is a tab that was
   // closed (or crashed) without ever calling clear/remove for its own entries.
   private val MaxAgeMs = 48d * 60 * 60 * 1000
-
-  private var cachedDb: Option[IDBDatabase] = None
 
   private def freshTabId(): String = s"tab-${Random.nextLong().toHexString}-${Random.nextLong().toHexString}"
 
@@ -235,17 +234,17 @@ object ExplorerStore {
     * showing, then the two tabs diverge without clobbering each other's writes.
     */
   private val tabIdReady: Future[String] = {
-    val settled = Option(window.sessionStorage.getItem(TabIdKey)).filter(_.nonEmpty) match {
+    val settled = BrowserData.session.get(TabIdKey).filter(_.nonEmpty) match {
       case None =>
         val id = freshTabId()
-        window.sessionStorage.setItem(TabIdKey, id)
+        BrowserData.session.set(TabIdKey, id)
         holdLockForPageLifetime(LockPrefix + id).map(_ => id)
       case Some(id) =>
         holdLockForPageLifetime(LockPrefix + id).flatMap {
           case true => Future.successful(id)
           case false =>
             val fresh = freshTabId()
-            window.sessionStorage.setItem(TabIdKey, fresh)
+            BrowserData.session.set(TabIdKey, fresh)
             holdLockForPageLifetime(LockPrefix + fresh)
               .flatMap(_ => copyTabEntries(from = id, to = fresh))
               .map(_ => fresh)
@@ -266,14 +265,15 @@ object ExplorerStore {
     case None => tabIdReady.foreach(op)
   }
 
-  private def storeKey(id: String, nsKey: String): String = s"$id:$nsKey"
+  /** The snapshot key of namespace `nsKey` in tab `id`, in the signed-in user's scope. */
+  private def storeKey(id: String, nsKey: String): String = BrowserData.key(s"$id:$nsKey")
 
   /** Copy every snapshot stored under tab `from` to the same namespace key under tab `to`.
     * Runs before a forked duplicate's identity settles, so its first load already sees the
     * copied state.
     */
   private def copyTabEntries(from: String, to: String): Future[Unit] = {
-    val fromPrefix = s"$from:"
+    val fromPrefix = storeKey(from, "")
     withCursor("fork snapshots") { cursor =>
       val key = cursor.key.asInstanceOf[String]
       // Copies get the `to` prefix, so the cursor skips them if it reaches them later.
@@ -281,45 +281,6 @@ object ExplorerStore {
         val _ = cursor.source.put(cursor.value, storeKey(to, key.stripPrefix(fromPrefix)))
       }
     }
-  }
-
-  private def openDb(): Future[IDBDatabase] = cachedDb match {
-    case Some(db) => Future.successful(db)
-    case None =>
-      val promise = Promise[IDBDatabase]()
-      val factory = window.indexedDB
-      if (factory.isEmpty) {
-        promise.failure(new Exception("IndexedDB not available"))
-        return promise.future
-      }
-      val request = factory.get.open(DbName, DbVersion)
-
-      request.onupgradeneeded = (_: dom.IDBVersionChangeEvent) => {
-        val db = request.result
-        if (!db.objectStoreNames.contains(StoreName))
-          db.createObjectStore(StoreName)
-      }
-
-      request.onsuccess = (_: dom.IDBEvent[IDBDatabase]) => {
-        val db = request.result
-        cachedDb = Some(db)
-        val _ = promise.trySuccess(db)
-      }
-
-      request.onerror = (_: dom.ErrorEvent) => {
-        console.warn("[Explorer] Failed to open IndexedDB")
-        val _ = promise.tryFailure(new Exception("IndexedDB open failed"))
-      }
-
-      // Fired when a version upgrade is held up by another open connection. Fail this
-      // caller rather than leave its Future pending forever; onsuccess can still fire
-      // later (once the blocker closes) and will populate cachedDb via trySuccess.
-      request.onblocked = (_: dom.IDBVersionChangeEvent) => {
-        console.warn("[Explorer] IndexedDB open blocked by another connection")
-        val _ = promise.tryFailure(new Exception("IndexedDB open blocked"))
-      }
-
-      promise.future
   }
 
   /** Run a single request against the snapshot store and resolve once it succeeds or fails,
@@ -354,9 +315,9 @@ object ExplorerStore {
       }
       promise.future
     }
-    cachedDb match {
+    ExplorerDb.cached match {
       case Some(db) => run(db)
-      case None => openDb().flatMap(run)
+      case None => ExplorerDb.open().flatMap(run)
     }
   }
 
@@ -391,9 +352,9 @@ object ExplorerStore {
       }
       promise.future
     }
-    cachedDb match {
+    ExplorerDb.cached match {
       case Some(db) => run(db)
-      case None => openDb().flatMap(run)
+      case None => ExplorerDb.open().flatMap(run)
     }
   }
 
@@ -431,7 +392,7 @@ object ExplorerStore {
   }
 
   def clear(): Unit = withTabId { id =>
-    val prefix = s"$id:"
+    val prefix = storeKey(id, "")
     val _ = withCursor("clear namespaces") { cursor =>
       if (cursor.key.asInstanceOf[String].startsWith(prefix)) { val _ = cursor.delete() }
     }
@@ -470,7 +431,9 @@ object ExplorerStore {
           val now = js.Date.now()
           withCursor("purge stale snapshots") { cursor =>
             try {
-              val entryTabId = cursor.key.asInstanceOf[String].takeWhile(_ != ':')
+              // Tab ids are random, so they are unique across scopes: a held lock protects the
+              // tab's entries whoever's scope they are in.
+              val entryTabId = BrowserData.baseOf(cursor.key.asInstanceOf[String]).takeWhile(_ != ':')
               if (!protectedIds.contains(entryTabId)) {
                 val raw = cursor.value.asInstanceOf[String]
                 val isStale = io.circe.parser

@@ -19,7 +19,7 @@ import com.thatdot.quine.webapp.dataservice.{
   SqOutputView,
   StandingQueryView,
 }
-import com.thatdot.quine.webapp.util.Pot
+import com.thatdot.quine.webapp.util.{BrowserData, Pot}
 import com.thatdot.quine.webapp.v2api.V2ApiTypes._
 
 /** High-fidelity backpressure & throughput diagram.
@@ -456,13 +456,10 @@ object BackpressureDiagram {
   private var enrichmentCache: Set[String] = Set.empty // pipeline names with enrichment
 
   /** Read a string from localStorage, returning None if absent or on error. */
-  private def loadStorage(key: String): Option[String] =
-    scala.util.Try(Option(dom.window.localStorage.getItem(key)).filter(_.nonEmpty)).getOrElse(None)
+  private def loadStorage(key: String): Option[String] = BrowserData.local.get(key).filter(_.nonEmpty)
 
-  /** Write a string to localStorage, silently ignoring errors. */
-  private def saveStorage(key: String, value: String): Unit = {
-    val _ = scala.util.Try(dom.window.localStorage.setItem(key, value))
-  }
+  /** Write a string to localStorage. */
+  private def saveStorage(key: String, value: String): Unit = BrowserData.local.set(key, value)
 
   /** @param service       the backpressure slice: the resolved view, the user's lookback and scope
     *                       selections, and the dispatch that changes them. The component declares
@@ -479,11 +476,7 @@ object BackpressureDiagram {
     clusterSignal: Option[Signal[Pot[V2ServiceStatus]]] = None,
     showScopePicker: Boolean = false,
   ): HtmlElement = {
-    var lastRefreshMs: Double = {
-      val stored = dom.window.localStorage.getItem(StorageKey)
-      if (stored != null && stored.nonEmpty) scala.util.Try(stored.toDouble).getOrElse(js.Date.now())
-      else js.Date.now()
-    }
+    var lastRefreshMs: Double = loadStorage(StorageKey).flatMap(_.toDoubleOption).getOrElse(js.Date.now())
     val refreshTextVar = Var(s"every ${PollIntervalMs / 1000}s")
     val refreshColorVar = Var(C.green)
 
@@ -635,7 +628,7 @@ object BackpressureDiagram {
       pot match {
         case Pot.Ready(_) if !pausedVar.now() =>
           lastRefreshMs = js.Date.now()
-          scala.util.Try(dom.window.localStorage.setItem(StorageKey, lastRefreshMs.toLong.toString))
+          saveStorage(StorageKey, lastRefreshMs.toLong.toString)
           updateRefreshDisplay()
         case _ => ()
       }

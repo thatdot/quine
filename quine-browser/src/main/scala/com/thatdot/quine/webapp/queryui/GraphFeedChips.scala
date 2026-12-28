@@ -2,11 +2,10 @@ package com.thatdot.quine.webapp.queryui
 
 import com.raquo.laminar.api.L._
 import io.circe.Json
-import org.scalajs.dom
 
 import com.thatdot.quine.routes.exts.NamespaceParameter
 import com.thatdot.quine.webapp.dataservice.WiretapService
-import com.thatdot.quine.webapp.util.Pot
+import com.thatdot.quine.webapp.util.{BrowserData, Pot}
 import com.thatdot.quine.webapp.v2api.V2ApiTypes.V2GraphFeed
 
 /** Which graph feeds get a pill in the canvas's bottom-left graph menu — a per-browser
@@ -55,34 +54,26 @@ object GraphMenuPrefs {
 
   /** One localStorage entry per graph namespace, holding the hidden feed names as
     * a JSON array — same shape and failure handling as the wiretap runtime's
-    * `DisabledTapsStorage`, on localStorage instead of sessionStorage.
+    * `EnabledTapsStorage`, on localStorage instead of sessionStorage.
     */
   private object Storage {
     private val KeyPrefix = "thatdot.explorer.graphMenuHidden."
 
     def load(namespace: String): Set[String] =
-      try Option(dom.window.localStorage.getItem(KeyPrefix + namespace))
+      BrowserData.local
+        .get(KeyPrefix + namespace)
         .filter(_.nonEmpty)
         .flatMap(io.circe.parser.decode[Vector[String]](_).toOption)
         .map(_.toSet)
         .getOrElse(Set.empty)
-      catch {
-        case e: scala.scalajs.js.JavaScriptException =>
-          dom.console.warn(s"Failed to load graph-menu preferences from localStorage: ${e.getMessage}")
-          Set.empty
-      }
 
     def save(namespace: String, names: Set[String]): Unit =
-      try if (names.isEmpty) dom.window.localStorage.removeItem(KeyPrefix + namespace)
+      if (names.isEmpty) BrowserData.local.remove(KeyPrefix + namespace)
       else
-        dom.window.localStorage.setItem(
+        BrowserData.local.set(
           KeyPrefix + namespace,
           Json.fromValues(names.toList.sorted.map(Json.fromString)).noSpaces,
         )
-      catch {
-        case e: scala.scalajs.js.JavaScriptException =>
-          dom.console.warn(s"Failed to save graph-menu preferences to localStorage: ${e.getMessage}")
-      }
   }
 }
 

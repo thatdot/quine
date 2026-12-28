@@ -5,6 +5,8 @@ import scala.scalajs.js.annotation.JSImport
 
 import org.scalajs.dom
 
+import com.thatdot.quine.webapp.util.BrowserData
+
 /** A single LSP diagnostic on the editor's model, in the serializable plain-object shape emitted
   * by `@thatdot/query-editor`'s `onDiagnosticsListChange`. Positions are 1-based, matching Monaco's
   * marker coordinates. Mirrors the package's `EditorDiagnostic` interface.
@@ -197,6 +199,9 @@ object QpMode {
 @JSImport("@thatdot/query-editor", JSImport.Namespace)
 private object QueryEditorModule extends js.Object {
   def createQueryEditor(container: dom.Element, opts: QueryEditorOptions): QueryEditorHandle = js.native
+
+  /** The localStorage key of the query history when the options name none. */
+  def DEFAULT_HISTORY_STORAGE_KEY: String = js.native
 }
 
 /** Scala-side entry point for the `@thatdot/query-editor` Monaco-based query editor. */
@@ -260,6 +265,9 @@ object QueryEditor {
         dyn.qpEnabled = true
         dyn.languageServerUrl = lspUrl
     }
+    // Query history is the signed-in user's: keep it in their scope.
+    opts.historyStorageKey =
+      BrowserData.key(opts.historyStorageKey.getOrElse(QueryEditorModule.DEFAULT_HISTORY_STORAGE_KEY))
     QueryEditorModule.createQueryEditor(container, opts)
   }
 }

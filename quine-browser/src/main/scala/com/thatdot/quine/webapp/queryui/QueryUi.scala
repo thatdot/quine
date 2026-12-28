@@ -69,7 +69,7 @@ import com.thatdot.quine.webapp.resultspanel.{
   TapPointQuery,
   TapTarget,
 }
-import com.thatdot.quine.webapp.util.{Pot, SignalSample}
+import com.thatdot.quine.webapp.util.{BrowserData, Pot, SignalSample}
 import com.thatdot.quine.webapp.v2api.{QuickQueryConversions, V2ApiTypes}
 import com.thatdot.quine.webapp.{History, QueryUiOptions, Styles}
 import com.thatdot.{visnetwork => vis}
@@ -2598,7 +2598,8 @@ object QueryUi {
       // setNamespace switches to them; this handles the active one.
       // Read the persisted namespace selection so we restore the correct graph
       // immediately, avoiding a flash of the default namespace's data.
-      val persistedNs = Option(window.sessionStorage.getItem("thatdot.explorer.selectedGraph"))
+      val persistedNs = BrowserData.session
+        .get("thatdot.explorer.selectedGraph")
         .filter(_.nonEmpty)
         .flatMap(NamespaceParameter(_))
       val currentKey = persistedNs.map(namespaceKeyFor).getOrElse(namespaceKeyFor(stateVar.now().namespace))
