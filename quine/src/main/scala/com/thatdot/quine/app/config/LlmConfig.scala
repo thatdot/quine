@@ -13,6 +13,7 @@ import pureconfig.generic.FieldCoproductHint
 import pureconfig.generic.semiauto.deriveConvert
 import pureconfig.{ConfigConvert, ConfigReader, ConfigWriter}
 
+import com.thatdot.aws.model.{AwsCredentials, AwsRegion}
 import com.thatdot.common.security.Secret
 
 /** The wire format an endpoint speaks, holding the settings only that api takes. The completion and decision
@@ -109,6 +110,54 @@ object LlmApi extends PureconfigInstances {
   implicit val configConvert: ConfigConvert[LlmApi] = deriveConvert[LlmApi]
 }
 
+/** SigV4 request signing for a completion profile, mutually exclusive with `api-key`: each request is signed
+  * with AWS credentials instead of carrying a bearer key. The credentials come from the standard AWS chain
+  * when none are given here (environment variables, profile files, an SSO session, EKS IRSA or Pod Identity,
+  * instance metadata), and they rotate without a restart because every attempt signs anew.
+  *
+  * @param region the region signed for; the service name is fixed to Bedrock, the one signed endpoint the
+  *               completion apis reach
+  * @param credentials a static access key pair; absent means the default AWS credentials chain
+  */
+final case class AwsSigning(
+  region: AwsRegion,
+  credentials: Option[AwsCredentials] = None,
+)
+
+object AwsSigning extends PureconfigInstances {
+
+  /** Region strings are checked against the SDK's catalog, so a typo fails at load with the valid names,
+    * not at the first call as a signature the endpoint rejects.
+    */
+  implicit val awsRegionConvert: ConfigConvert[AwsRegion] =
+    ConfigConvert.fromReaderAndWriter(regionReader.map(r => AwsRegion(r.id)), ConfigWriter.toString(_.region))
+
+  implicit val awsCredentialsConvert: ConfigConvert[AwsCredentials] = deriveConvert[AwsCredentials]
+
+  implicit val configConvert: ConfigConvert[AwsSigning] = deriveConvert[AwsSigning]
+}
+
+/** An explicit forward proxy for one profile's outbound calls, crossed with HTTP `CONNECT` tunneling. The
+  * setting is per profile rather than global, so a local model server stays direct while a hosted endpoint
+  * crosses the proxy. A transparent or TLS-inspecting proxy needs no configuration here, only its CA in the
+  * JVM truststore.
+  *
+  * @param host the proxy's host name or address
+  * @param port the proxy's port
+  * @param username proxy credential, sent as `Proxy-Authorization: Basic`, with [[password]]
+  * @param password proxy credential, with [[username]]
+  */
+final case class LlmProxy(
+  host: String,
+  port: Int,
+  username: Option[Secret] = None,
+  password: Option[Secret] = None,
+)
+
+object LlmProxy extends PureconfigInstances {
+  implicit val configConvert: ConfigConvert[LlmProxy] = deriveConvert[LlmProxy]
+}
+
 /** One entry under `llm.profiles`; `api` picks the variant, and each variant accepts only its own fields.
   * A profile has no side name of its own: ask its api (`profile.api.kindName`).
   */
@@ -119,6 +168,7 @@ sealed trait LlmProfile extends Product with Serializable {
   def apiKey: Option[Secret]
   def maxConcurrentRequests: Int
   def requestTimeout: FiniteDuration
+  def proxy: Option[LlmProxy]
 }
 
 object LlmProfile extends PureconfigInstances {
@@ -149,6 +199,8 @@ object LlmProfile extends PureconfigInstances {
     * @param extraBody fields added to every request body as they are, for settings a server defines beyond the
     *                  api, such as `reasoning_effort`, `think`, or `chat_template_kwargs` for thinking models.
     *                  A field the dialect sets itself, such as `stream`, keeps the dialect's value.
+    * @param aws SigV4 request signing, for Amazon Bedrock endpoints; mutually exclusive with `apiKey`
+    * @param proxy an explicit forward proxy for this profile's calls; absent means a direct connection
     */
   final case class Completion(
     api: LlmApi.CompletionApi,
@@ -162,6 +214,8 @@ object LlmProfile extends PureconfigInstances {
     requestTimeout: FiniteDuration = 60.seconds,
     randomizeSchemaKeys: Boolean = true,
     extraBody: Map[String, Json] = Map.empty,
+    aws: Option[AwsSigning] = None,
+    proxy: Option[LlmProxy] = None,
   ) extends LlmProfile
 
   /** A decision model: typed questions about a state in, calibrated answers out.
@@ -175,6 +229,7 @@ object LlmProfile extends PureconfigInstances {
     *                      tokens, then answers 400
     * @param maxConcurrentRequests requests in flight at once for this profile; further calls queue
     * @param requestTimeout how long one request may take before it fails
+    * @param proxy an explicit forward proxy for this profile's calls; absent means a direct connection
     */
   final case class Decision(
     api: LlmApi.DecisionApi,
@@ -184,6 +239,7 @@ object LlmProfile extends PureconfigInstances {
     maxStateChars: Option[Int] = None,
     maxConcurrentRequests: Int = 16,
     requestTimeout: FiniteDuration = 10.seconds,
+    proxy: Option[LlmProxy] = None,
   ) extends LlmProfile
 
   implicit val completionConvert: ConfigConvert[Completion] = deriveConvert[Completion]
@@ -226,8 +282,44 @@ object LlmProfile extends PureconfigInstances {
       )
   }
 
+  /** The Bedrock hosts that carry their region in the name. An `aws.region` that disagrees with the host is
+    * the likeliest copy-paste error, so it is rejected; a host carrying no region, such as a VPC endpoint or
+    * a corporate gateway, is not checked.
+    */
+  private val bedrockHostRegion = """bedrock-(?:runtime|mantle)\.([a-z0-9-]+)\.(?:amazonaws\.com|api\.aws)""".r
+
+  /** The first impossible auth setting, as its key and message: `api-key` and `aws` are one authentication
+    * each, and a region the base url contradicts can never produce an accepted signature.
+    */
+  private def invalidAuthSetting(profile: LlmProfile): Option[(String, String)] = profile match {
+    case c: Completion =>
+      c.aws.flatMap { aws =>
+        if (c.apiKey.nonEmpty)
+          Some("aws" -> "api-key and aws may not both be set, a profile sends one authentication")
+        else
+          Uri(c.baseUrl).authority.host.address match {
+            case bedrockHostRegion(hostRegion) if hostRegion != aws.region.region =>
+              Some("aws" -> s"aws.region is ${aws.region.region} but base-url names region $hostRegion")
+            case _ => None
+          }
+      }
+    case _: Decision => None
+  }
+
+  /** The first impossible proxy setting, as its key and message. */
+  private def invalidProxySetting(profile: LlmProfile): Option[(String, String)] =
+    profile.proxy.flatMap { proxy =>
+      if (proxy.host.isEmpty) Some("proxy" -> "proxy.host must not be empty")
+      else if (proxy.port < 1 || proxy.port > 65535)
+        Some("proxy" -> "proxy.port must be a port number, between 1 and 65535")
+      else if (proxy.username.isDefined != proxy.password.isDefined)
+        Some("proxy" -> "proxy.username and proxy.password must be set together")
+      else None
+    }
+
   /** `api.type` picks the variant, so a field of the other variant, or of another api, is an unknown key. The
-    * base url and numeric settings are checked here so a mistake fails at startup on its own key path.
+    * base url, numeric, auth, and proxy settings are checked here so a mistake fails at startup on its own
+    * key path.
     */
   implicit val configConvert: ConfigConvert[LlmProfile] = {
     val reader: ConfigReader[LlmProfile] = ConfigReader.fromCursor { cursor =>
@@ -245,8 +337,11 @@ object LlmProfile extends PureconfigInstances {
           case None => Right(())
         }
         // Each would otherwise fail later: the pool, the scheduler, a server 400, or a chain that skips the
-        // profile on every call. A failing key is always present: defaults are positive, unset limits unchecked
-        _ <- invalidNumericSetting(profile) match {
+        // profile on every call. A failing key is always present: defaults are positive, unset limits
+        // unchecked, and the auth and proxy checks fire only when their block is set
+        _ <- invalidNumericSetting(profile)
+          .orElse(invalidAuthSetting(profile))
+          .orElse(invalidProxySetting(profile)) match {
           case Some((key, message)) => obj.atKey(key).flatMap(_.failed(UserValidationFailed(message)))
           case None => Right(())
         }

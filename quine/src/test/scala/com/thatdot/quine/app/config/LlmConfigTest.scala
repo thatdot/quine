@@ -7,6 +7,7 @@ import org.scalatest.funsuite.AnyFunSuite
 import pureconfig.error.ConfigReaderException
 import pureconfig.{ConfigSource, ConfigWriter}
 
+import com.thatdot.aws.model.{AwsCredentials, AwsRegion}
 import com.thatdot.common.security.Secret
 
 class LlmConfigTest extends AnyFunSuite {
@@ -138,6 +139,111 @@ class LlmConfigTest extends AnyFunSuite {
       read(profileWith(extra = ", request-timeout = 24d")).profiles("p").requestTimeout == 24.days,
       "the ceiling itself is representable on every scheduler configuration, so it is accepted",
     )
+  }
+
+  private def completion(config: LlmConfig): LlmProfile.Completion =
+    config.profiles("p") match {
+      case c: LlmProfile.Completion => c
+      case other => fail(s"expected a completion profile, got $other")
+    }
+
+  test("an aws block reads, with its region checked against the SDK catalog") {
+    val config = read(
+      profileWith(
+        api = "anthropic-messages",
+        baseUrl = "https://bedrock-runtime.us-west-2.amazonaws.com/anthropic",
+        extra = """, aws { region = "us-west-2" }""",
+      ),
+    )
+    assert(completion(config).aws.contains(AwsSigning(AwsRegion("us-west-2"))))
+    val typo = failure(profileWith(extra = """, aws { region = "us-weast-2" }"""))
+    assert(
+      typo.contains("The regions are") && typo.contains("us-west-2"),
+      "a typo'd region fails at load with the valid names, not at the first call as a rejected signature",
+    )
+  }
+
+  test("static credentials ride inside the aws block, as a pair or not at all") {
+    val config = read(
+      profileWith(
+        extra = """, aws { region = "us-east-1", credentials { access-key-id = "AKID", secret-access-key = "SK" } }""",
+      ),
+    )
+    assert(
+      completion(config).aws.contains(
+        AwsSigning(AwsRegion("us-east-1"), Some(AwsCredentials(Secret("AKID"), Secret("SK")))),
+      ),
+    )
+    assert(
+      failure(profileWith(extra = """, aws { region = "us-east-1", credentials { access-key-id = "AKID" } }"""))
+        .contains("secret-access-key"),
+      "half a key pair is a missing key, the credentials object makes the pairing structural",
+    )
+  }
+
+  test("api-key and aws are one authentication each, never both") {
+    assert(
+      failure(profileWith(extra = """, api-key = "sk", aws { region = "us-east-1" }"""))
+        .contains("api-key and aws may not both be set"),
+    )
+    assert(
+      failure(profileWith("jev-systemone", extra = """, aws { region = "us-east-1" }""")).contains("aws"),
+      "a decision profile has no aws field, so the block is an unknown key there",
+    )
+  }
+
+  test("an aws region that disagrees with a Bedrock base-url host is rejected; other hosts are not checked") {
+    assert(
+      failure(
+        profileWith(
+          baseUrl = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+          extra = """, aws { region = "us-west-2" }""",
+        ),
+      ).contains("aws.region is us-west-2 but base-url names region us-east-1"),
+    )
+    read(
+      profileWith(
+        baseUrl = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+        extra = """, aws { region = "us-east-1" }""",
+      ),
+    )
+    // A VPC endpoint or corporate gateway host carries no region, so there is nothing to check against
+    read(
+      profileWith(baseUrl = "https://bedrock.gateway.example/openai/v1", extra = """, aws { region = "us-west-2" }"""),
+    )
+  }
+
+  test("a proxy reads on either profile kind, with its credentials together and its port a port") {
+    assert(
+      completion(read(profileWith(extra = """, proxy { host = "proxy.corp.example", port = 3128 }"""))).proxy
+        .contains(LlmProxy("proxy.corp.example", 3128)),
+    )
+    assert(
+      read(profileWith("jev-systemone", extra = """, proxy { host = "proxy.corp.example", port = 3128 }"""))
+        .profiles("p")
+        .proxy
+        .contains(LlmProxy("proxy.corp.example", 3128)),
+    )
+    assert(failure(profileWith(extra = """, proxy { host = "h", port = 0 }""")).contains("between 1 and 65535"))
+    assert(
+      failure(profileWith(extra = """, proxy { host = "h", port = 3128, username = "u" }"""))
+        .contains("proxy.username and proxy.password must be set together"),
+    )
+  }
+
+  test("writing a profile with aws and proxy settings keeps no secret and reads back") {
+    val config = read(
+      profileWith(
+        extra =
+          """, aws { region = "us-east-1", credentials { access-key-id = "AKID", secret-access-key = "SECRETKEY" } }""" +
+          """, proxy { host = "proxy.corp.example", port = 3128, username = "proxyuser", password = "PROXYPASS" }""",
+      ),
+    )
+    val rendered = ConfigWriter[LlmConfig].to(config).render()
+    assert(!rendered.contains("SECRETKEY") && !rendered.contains("PROXYPASS"))
+    val reread = completion(ConfigSource.string(rendered).loadOrThrow[LlmConfig])
+    assert(reread.aws.exists(_.region == AwsRegion("us-east-1")))
+    assert(reread.proxy.exists(p => p.host == "proxy.corp.example" && p.port == 3128))
   }
 
   test("the llm block parses inside the full Quine config") {

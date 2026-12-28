@@ -96,10 +96,12 @@ object LlmClients {
   ): LlmClients = {
     val clients: Map[String, LlmClient] = config.profiles.map {
       case (name, p: LlmProfile.Completion) =>
+        // A profile with an `aws` block signs every attempt; the rest send their key, or nothing
+        val sign = p.aws.map(SigV4.signRequest(_))
         name -> (CompletionClient(
           name,
           p,
-          Completion.complete(p, new PostToLlmProfile(name, p, poolFor, metrics)),
+          Completion.complete(p, new PostToLlmProfile(name, p, poolFor, metrics, sign = sign)),
         ): LlmClient)
       case (name, p: LlmProfile.Decision) =>
         // One decision api today. A second one adds an arm here and a `decide` in its own object.

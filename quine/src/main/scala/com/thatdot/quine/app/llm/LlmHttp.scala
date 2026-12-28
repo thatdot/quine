@@ -1,13 +1,15 @@
 package com.thatdot.quine.app.llm
 
+import java.net.InetSocketAddress
+
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
-import scala.concurrent.{ExecutionContext, Future, Promise}
+import scala.concurrent.{ExecutionContext, Future, Promise, blocking}
 import scala.util.control.{NoStackTrace, NonFatal}
 import scala.util.{Failure, Success, Try}
 
 import org.apache.pekko.actor.{ActorSystem, Scheduler}
-import org.apache.pekko.http.scaladsl.Http
-import org.apache.pekko.http.scaladsl.model.headers.`User-Agent`
+import org.apache.pekko.http.impl.engine.client.ProxyConnectionFailedException
+import org.apache.pekko.http.scaladsl.model.headers.{BasicHttpCredentials, `User-Agent`}
 import org.apache.pekko.http.scaladsl.model.{
   ContentTypes,
   HttpEntity,
@@ -19,9 +21,16 @@ import org.apache.pekko.http.scaladsl.model.{
   Uri,
 }
 import org.apache.pekko.http.scaladsl.settings.{ClientConnectionSettings, ConnectionPoolSettings}
+import org.apache.pekko.http.scaladsl.{ClientTransport, Http}
 import org.apache.pekko.pattern.retry
 import org.apache.pekko.stream.scaladsl.{Flow, Keep, Sink, Source}
-import org.apache.pekko.stream.{KillSwitches, QueueCompletionResult, QueueOfferResult, StreamLimitReachedException}
+import org.apache.pekko.stream.{
+  KillSwitches,
+  QueueCompletionResult,
+  QueueOfferResult,
+  StreamLimitReachedException,
+  StreamTcpException,
+}
 import org.apache.pekko.util.ByteString
 
 import com.codahale.metrics.MetricRegistry
@@ -29,7 +38,8 @@ import io.circe.Json
 import io.circe.parser.parse
 
 import com.thatdot.common.logging.Log.{LazySafeLogging, LogConfig, Safe, SafeLoggableInterpolator}
-import com.thatdot.quine.app.config.LlmProfile
+import com.thatdot.common.security.Secret
+import com.thatdot.quine.app.config.{LlmProfile, LlmProxy}
 import com.thatdot.quine.graph.metrics.HostQuineMetrics.LlmMetricComponent
 
 /** The one HTTP exchange every model api performs: POST a JSON body, get JSON back. */
@@ -64,6 +74,20 @@ object LlmHttp {
   /** Waiting calls allowed per concurrency slot before a call is rejected. */
   val queueDepthPerSlot: Int = 128
 
+  /** The transport for a profile with an explicit proxy: `CONNECT` tunneling through it, with `Basic`
+    * credentials when the profile carries them. The address stays unresolved so the proxy's name resolves
+    * at connect time, by the same rules as a direct connection.
+    */
+  def proxyTransport(proxy: LlmProxy): ClientTransport = {
+    val address = InetSocketAddress.createUnresolved(proxy.host, proxy.port)
+    proxy.username.zip(proxy.password) match {
+      case Some((username, password)) =>
+        import Secret.Unsafe._
+        ClientTransport.httpsProxy(address, BasicHttpCredentials(username.unsafeValue, password.unsafeValue))
+      case None => ClientTransport.httpsProxy(address)
+    }
+  }
+
   /** Ceiling on a whole-read response body, far above any real answer; Pekko's `max-content-length` is infinite. */
   val maxResponseBytes: Long = 8L * 1024 * 1024
 }
@@ -74,6 +98,8 @@ object LlmHttp {
   *
   * @param minBackoff wait before the first retry, doubled with jitter up to four seconds; tests shorten it
   * @param maxResponseBytes ceiling on a response body; tests shrink it
+  * @param sign request signing, for profiles with an `aws` block, applied as each attempt leaves the waiting
+  *             queue; absent sends requests as built
   */
 final class PostToLlmProfile(
   profileName: String,
@@ -82,6 +108,7 @@ final class PostToLlmProfile(
   metrics: MetricRegistry,
   minBackoff: FiniteDuration = 500.millis,
   maxResponseBytes: Long = LlmHttp.maxResponseBytes,
+  sign: Option[HttpRequest => HttpRequest] = None,
 )(implicit system: ActorSystem, logConfig: LogConfig)
     extends LlmHttp.Post
     with LazySafeLogging {
@@ -93,6 +120,15 @@ final class PostToLlmProfile(
 
   private val maxErrorBodyExcerpt = 300
 
+  /** Where AWS's signature errors start to repeat the request they expected, session token included. */
+  private val requestEchoMarkers = List("The Canonical String", "x-amz-security-token")
+
+  /** The start of an error body for the query's message, cut before any echo of the signed request. */
+  private def errorExcerpt(text: String): String = {
+    val echoAt = requestEchoMarkers.map(text.indexOf).filter(_ >= 0).minOption.getOrElse(text.length)
+    text.take(echoAt).take(maxErrorBodyExcerpt)
+  }
+
   /** Aborts a body read whose promise already settled, so nothing is waiting for the bytes; no caller sees it. */
   private case object AbandonedRead extends Exception("the body read was abandoned") with NoStackTrace
 
@@ -101,6 +137,26 @@ final class PostToLlmProfile(
     * e.g. Ollama 0.40.0 answers 501 to `response_format` for a model without structured output.
     */
   private val permanentServerErrors: Set[Int] = Set(501, 505, 506, 508, 510, 511)
+
+  /** AWS's answer to a stale signature, which a retry clears because every attempt signs anew. The native AWS APIs
+    * answer 403 and Bedrock's compatible endpoints answer 401, both with this text in the body. Every other 401 or
+    * 403 stays final, including a signature that does not match because the secret key is wrong.
+    */
+  private val staleSignatureMarker: String = "Signature expired"
+
+  /** The statuses a rejected signature arrives with, see [[staleSignatureMarker]]. */
+  private val signatureRejectedStatuses: Set[Int] = Set(401, 403)
+
+  /** Pekko's own retry count, so every call is this many retries plus the first attempt. */
+  private val retries: Int = 2
+
+  /** The proxy's answer to `CONNECT`. Pekko carries it only in the text of a [[ProxyConnectionFailedException]]. */
+  private val proxyStatus = """status code: (\d{3})""".r.unanchored
+
+  /** Pekko's text for a TCP connect that failed. Under an explicit proxy the one TCP connection goes to the
+    * proxy, and the endpoint is reached through a `CONNECT` tunnel, so a failed connect names the proxy.
+    */
+  private val failedConnectPrefix = "Tcp command [Connect("
 
   /** The config restricts profile names to characters legal in an HTTP product token and a metric name
     * component, so the name rides as it is.
@@ -112,15 +168,20 @@ final class PostToLlmProfile(
   // timeout; capped at one second, a dead endpoint fails fast with its transport error. It governs only failed
   // connects, so it cannot hammer a live server, and it assumes request timeouts well above a second.
   private val queueCapacity: Int = profile.maxConcurrentRequests * LlmHttp.queueDepthPerSlot
+
+  // An explicit proxy, when the profile has one, replaces the transport under this pool only
+  private val connectionSettings: ClientConnectionSettings = {
+    val direct = ClientConnectionSettings(system)
+      .withIdleTimeout(profile.requestTimeout + 5.seconds)
+      .withUserAgentHeader(Some(userAgent))
+    profile.proxy.fold(direct)(proxy => direct.withTransport(LlmHttp.proxyTransport(proxy)))
+  }
+
   private val poolSettings: ConnectionPoolSettings = ConnectionPoolSettings(system)
     .withMaxConnections(profile.maxConcurrentRequests)
     .withMaxOpenRequests(queueCapacity)
     .withMaxConnectionBackoff(1.second)
-    .withConnectionSettings(
-      ClientConnectionSettings(system)
-        .withIdleTimeout(profile.requestTimeout + 5.seconds)
-        .withUserAgentHeader(Some(userAgent)),
-    )
+    .withConnectionSettings(connectionSettings)
 
   /** Read the response body in full, each failure a classified [[LlmError]] whose message holds no response
     * bytes or host. The request timer is the only deadline: once `settled` completes the read is cancelled,
@@ -165,11 +226,49 @@ final class PostToLlmProfile(
       }
   }
 
-  // The queue is the waiting room in front of the pool's max-concurrent-requests slots; a full queue refuses
-  // the call. The request timer starts as the pool takes a request, not while it waits, and runs to the last
-  // body byte. A timeout is not retried: retrying a 60 second timeout twice would hold a query three minutes.
-  private val (queue, done) = Source
-    .queue[(HttpRequest, Promise[StrictResponse])](queueCapacity)
+  /** Sign a call that has reached the front of the queue, or fail that call alone. A failure must not escape:
+    * this runs in the one stage every queued call passes through, and a stream that stops is never rebuilt.
+    */
+  private def signAtTurn(signRequest: HttpRequest => HttpRequest)(
+    request: HttpRequest,
+    promise: Promise[StrictResponse],
+  ): Option[(HttpRequest, Promise[StrictResponse])] =
+    try Some(signRequest(request) -> promise)
+    catch {
+      // `NonFatal` does not match a `LinkageError`, which Pekko answers by exiting the JVM
+      case e @ (NonFatal(_) | _: LinkageError) =>
+        // The SDK's message lists every credential source it tried, which is what an operator needs;
+        // the query sees only the advice, since the message may name local paths and profiles
+        logger.warn(
+          log"Signing a model request from profile ${Safe(profileName)} failed, no AWS credentials resolved"
+          withException e,
+        )
+        promise.tryFailure(
+          new LlmError(
+            "could not obtain AWS credentials to sign the request, check the environment, role, or SSO session",
+            LlmError.Kind.CannotServe,
+            LlmError.Fault.BadResponse,
+          )(Some(e)),
+        )
+        None
+    }
+
+  // The queue is the waiting room in front of the pool's max-concurrent-requests slots; a full queue refuses the
+  // call. A call waits here unsigned, so waiting cannot age its signature. A credential lookup may block, so
+  // signing is marked `blocking`: the dispatcher is a fork-join pool, which adds a thread while one waits. Calls
+  // sign one at a time, and nothing bounds a lookup, so one that hangs holds the calls queued behind it.
+  private val waiting = {
+    val queued = Source.queue[(HttpRequest, Promise[StrictResponse])](queueCapacity)
+    sign.fold(queued) { signRequest =>
+      queued
+        .mapAsync(1) { case (request, promise) => Future(blocking(signAtTurn(signRequest)(request, promise))) }
+        .collect { case Some(call) => call }
+    }
+  }
+
+  // The request timer starts as the pool takes a request, not while it waits, and runs to the last body byte.
+  // A timeout is not retried: retrying a 60 second timeout twice would hold a query three minutes.
+  private val (queue, done) = waiting
     .map { case (request, promise) =>
       // LlmProfile.maxRequestTimeout caps request-timeout, since a delay the scheduler refuses fails this stream
       val expiry = scheduler.scheduleOnce(profile.requestTimeout) {
@@ -222,20 +321,67 @@ final class PostToLlmProfile(
     count("output_tokens", "completion_tokens").foreach(outputTokens.mark)
   }
 
+  /** A proxy's refusal to open the tunnel, by its status. A 407 is the proxy's own credential check, which
+    * an operator must fix, so it is final; a 5xx is the proxy failing to reach the endpoint, which may clear;
+    * any other status is the proxy's policy refusing the endpoint, which an operator must change. The
+    * status is the proxy's, not the endpoint's, so it stays out of [[LlmError.status]].
+    */
+  private def proxyRefused(status: Int, cause: Throwable): LlmError =
+    if (status == 407) {
+      val fix =
+        if (profile.proxy.exists(_.username.isDefined)) "check proxy.username and proxy.password"
+        else "set proxy.username and proxy.password"
+      new LlmError(
+        s"the profile's proxy rejected the proxy credentials (status 407), $fix",
+        LlmError.Kind.Final,
+        LlmError.Fault.BadResponse,
+      )(Some(cause))
+    } else if (status >= 500)
+      new LlmError(
+        s"the profile's proxy could not open a tunnel to the model endpoint (status $status)",
+        LlmError.Kind.Retryable,
+        LlmError.Fault.Unavailable,
+      )(Some(cause))
+    else
+      new LlmError(
+        s"the profile's proxy refused a tunnel to the model endpoint (status $status), " +
+        "check that the proxy allows the model endpoint",
+        LlmError.Kind.Final,
+        LlmError.Fault.BadResponse,
+      )(Some(cause))
+
+  /** A failure before any response, as an [[LlmError]] that names no host. The cause may hold one, so it rides
+    * on the error for operator logs and the message names only what failed.
+    */
+  private def transportError(e: Throwable): LlmError = e match {
+    case ProxyConnectionFailedException(proxyStatus(status)) => proxyRefused(status.toInt, e)
+    case _: ProxyConnectionFailedException =>
+      new LlmError(
+        "the profile's proxy refused a tunnel to the model endpoint",
+        LlmError.Kind.Retryable,
+        LlmError.Fault.Unavailable,
+      )(Some(e))
+    case tcp: StreamTcpException if profile.proxy.isDefined && tcp.getMessage.startsWith(failedConnectPrefix) =>
+      new LlmError(
+        "could not connect to the profile's proxy",
+        LlmError.Kind.Retryable,
+        LlmError.Fault.Unavailable,
+      )(Some(e))
+    case _ =>
+      new LlmError(
+        s"could not reach the model endpoint (${e.getClass.getSimpleName})",
+        LlmError.Kind.Retryable,
+        LlmError.Fault.Unavailable,
+      )(Some(e))
+  }
+
   /** Classify the exchange; a timeout or body-read failure is already an [[LlmError]] and passes through. */
   private def readJson(sent: Try[StrictResponse]): Future[Json] = sent match {
     case Failure(e: LlmError) => Future.failed(e)
     case Failure(NonFatal(e)) =>
-      // The message names only the class, since the cause may hold the host; the cause rides on the
-      // error for the fallback warn, and this debug line is the only record for a single-profile call
+      // Logged per attempt at debug; a failure that outlasts its retries is logged at warn in `apply`
       logger.debug(log"Model request from profile ${Safe(profileName)} failed before a response" withException e)
-      Future.failed(
-        new LlmError(
-          s"could not reach the model endpoint (${e.getClass.getSimpleName})",
-          LlmError.Kind.Retryable,
-          LlmError.Fault.Unavailable,
-        )(Some(e)),
-      )
+      Future.failed(transportError(e))
     case Failure(fatal) => Future.failed(fatal)
     case Success((statusCode, bytes)) =>
       val text = bytes.utf8String
@@ -247,12 +393,14 @@ final class PostToLlmProfile(
         val kind: LlmError.Kind =
           if (status == 504) LlmError.Kind.CannotServe
           else if (status == 429 || (status >= 500 && !permanentServerErrors(status))) LlmError.Kind.Retryable
+          else if (signatureRejectedStatuses(status) && text.contains(staleSignatureMarker))
+            LlmError.Kind.Retryable
           else LlmError.Kind.Final
         val fault: LlmError.Fault =
           if (kind == LlmError.Kind.Final) LlmError.Fault.BadResponse else LlmError.Fault.Unavailable
         Future.failed(
           LlmError(
-            s"the model endpoint returned status $status: ${text.take(maxErrorBodyExcerpt)}",
+            s"the model endpoint returned status $status: ${errorExcerpt(text)}",
             kind,
             fault,
             Some(status),
@@ -292,6 +440,8 @@ final class PostToLlmProfile(
     // The payload holds untrusted query data, so the redaction settings decide whether it is logged
     logger.debug(log"Sending model request: $payload")
     val request = HttpRequest(HttpMethods.POST, uri, headers, HttpEntity(ContentTypes.`application/json`, payload))
+    // Every attempt goes back through the queue, so every retry carries a fresh X-Amz-Date and currently
+    // valid credentials
     val attempt: () => Future[Json] = () => {
       attempts.mark()
       send(request)
@@ -308,13 +458,26 @@ final class PostToLlmProfile(
           case e: LlmError => e.retryable
           case _ => false
         },
-      attempts = 2,
+      attempts = retries,
       minBackoff = minBackoff,
       maxBackoff = 4.seconds,
       randomFactor = 0.2,
     ).transform { outcome =>
       timing.stop()
-      if (outcome.isFailure) failures.mark()
+      outcome.failed.foreach { e =>
+        failures.mark()
+        // A retryable error comes out only when every retry is spent. A chain warns as it moves to the next
+        // profile, but a single-profile call has no other record above debug of an endpoint or proxy that
+        // stayed down or rate limited
+        e match {
+          case e: LlmError if e.retryable =>
+            logger.warn(
+              log"Model request from profile ${Safe(profileName)} failed after ${Safe((retries + 1).toString)} attempts"
+              withException e,
+            )
+          case _ => ()
+        }
+      }
       outcome
     }
   }
