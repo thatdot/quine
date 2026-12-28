@@ -105,7 +105,7 @@ object Dependencies {
   val circeOpticsV = "0.15.1"
   val webjarsLocatorV = "0.52"
   // Scans jars for @CypherUDF/@CypherUDP.
-  val classgraphV = "4.8.168"
+  val classgraphV = "4.8.202"
 
   // === Frontend Build Tooling ===
   // Overrides scalajs-bundler 0.21.1's default of webpack 5.24.3. Webpack ≥5.75.0 is required to
@@ -159,6 +159,7 @@ object Dependencies {
 //  val nettyOverrideV = "4.1.135.Final"
 
   val jvmDependencyOverrides: Seq[ModuleID] = Seq(
+    "io.github.classgraph" % "classgraph" % classgraphV, // CVE-2026-145564
     "com.fasterxml.jackson.core" % "jackson-databind" % jacksonOverrideV,
     "com.squareup.okhttp3" % "okhttp" % okhttpOverrideV,
     "io.opentelemetry" % "opentelemetry-api" % opentelemetryOverrideV,
