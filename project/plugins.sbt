@@ -13,7 +13,7 @@ addSbtPlugin("org.scalameta" % "sbt-scalafmt" % "2.6.2")
 addSbtPlugin("com.github.sbt" % "sbt-git" % "2.2.0")
 addSbtPlugin("io.spray" % "sbt-revolver" % "0.10.0")
 addSbtPlugin("pl.project13.scala" % "sbt-jmh" % "0.4.8")
-libraryDependencies += "software.amazon.awssdk" % "ecr" % "2.17.231"
+libraryDependencies += "software.amazon.awssdk" % "ecr" % "2.17.295"
 libraryDependencies += "org.eclipse.jgit" % "org.eclipse.jgit" % "7.8.0.202609011348-r"
 addSbtPlugin("com.github.sbt" % "sbt-boilerplate" % "0.8.1")
 addSbtPlugin("com.github.sbt" %% "sbt-sbom" % "0.6.0")

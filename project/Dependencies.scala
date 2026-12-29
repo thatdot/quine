@@ -4,11 +4,11 @@ import scalajsbundler.util.JSON.{obj, str}
 
 object Dependencies {
   // On update, check whether opentelemetryOverrideV is removable
-  val amazonKinesisClientV = "3.5.3"
+  val amazonKinesisClientV = "3.5.4"
   val apacheCommonsCsvV = "1.14.1"
   val avroV = "1.12.2"
   // On update, check whether jacksonOverrideV override is removable
-  val awsSdkV = "2.55.9"
+  val awsSdkV = "2.61.8"
   val betterMonadicForV = "0.3.1"
   val boopickleV = "1.5.0"
   val bootstrapV = "5.3.6"
