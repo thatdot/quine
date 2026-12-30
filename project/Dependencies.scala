@@ -44,7 +44,6 @@ object Dependencies {
   val ioniconsV = "2.0.1"
   val jnrPosixV = "3.2.8"
   val jqueryV = "3.6.4"
-  val jwtV = "0.13.0"
   val jwtScalaV = "11.0.4"
   val kafkaClientsV = "4.4.0"
   val kindProjectorV = "0.13.4"
@@ -151,9 +150,6 @@ object Dependencies {
   /** Parent: [[cassandraClientV]] */
   val hdrhistographOverrideV = "2.2.2"
 
-  /** Parent: jjwt-orgjson via [[jwtV]] */
-  val orgJsonOverrideV = "20260814" // CVE-2026-59171
-
   // Parent: AWS SDK (awsSdkV). The AWS SDK is often slow to update its dependencies, and CVE reports for netty have
   // been frequent. So although this netty override is currently unnecessary, we'll keep it commented-out in the code.
 //  val nettyOverrideV = "4.1.135.Final"
@@ -164,7 +160,6 @@ object Dependencies {
     "com.squareup.okhttp3" % "okhttp" % okhttpOverrideV,
     "io.opentelemetry" % "opentelemetry-api" % opentelemetryOverrideV,
     "org.hdrhistogram" % "HdrHistogram" % hdrhistographOverrideV,
-    "org.json" % "json" % orgJsonOverrideV,
 //    "io.netty" % "netty-handler" % nettyOverrideV,
 //    "io.netty" % "netty-codec-http" % nettyOverrideV,
 //    "io.netty" % "netty-codec-http2" % nettyOverrideV,
