@@ -215,7 +215,12 @@ package object cypher {
     )
   }
 
-  /** Compile an expression
+  /** Compile an expression that needs no graph to evaluate, such as one over parameters and literals.
+    *
+    * The expression is compiled as the query `RETURN <expression>`. A `RETURN` of one column, with no ordering,
+    * deduplication, skipping or limiting, compiles to a [[Query.Return]] that computes the column over a single empty
+    * row, projected into a fresh context. Any other compiled shape means the expression needs the graph (or isn't a
+    * single expression), and is refused.
     *
     * @param expressionText the Cypher expression
     * @param unfixedParameters constants that will be passed to the query at runtime
@@ -244,7 +249,19 @@ package object cypher {
       cache,
     )
     compiled.query match {
-      case Query.AdjustContext(true, Vector((_, compiledExpr)), Query.Unit(_), _) =>
+      case Query.AdjustContext(
+            true,
+            Vector((column, Expr.Variable(projected))),
+            Query.Return(
+              Query.AdjustContext(_, Vector((computed, compiledExpr)), Query.Unit(_), _),
+              None,
+              None,
+              None,
+              None,
+              _,
+            ),
+            _,
+          ) if projected == column && computed == column =>
         CompiledExpr(
           expressionText,
           compiledExpr,
