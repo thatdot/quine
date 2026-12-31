@@ -24,6 +24,7 @@ object Dependencies {
   val catsEffectV = "3.7.1"
   val circeYamlV = "0.16.1"
   val commonsCodecV = "1.23.0"
+  // On update, check whether commonsLang3OverrideV is removable
   val commonsTextV = "1.15.0"
   val commonsIoV = "2.22.0"
   val cronUtilsV = "9.2.1"
@@ -150,6 +151,9 @@ object Dependencies {
   /** Parent: [[cassandraClientV]] */
   val hdrhistographOverrideV = "2.2.2"
 
+  /** Parent: [[commonsTextV]] */
+  val commonsLang3OverrideV = "3.22.0" // CVE-2026-159123, CVE-2026-159125, CVE-2026-159126
+
   /** Parent: [[awsSdkV]] */
   val httpclient5OverrideV = "5.6.6" // CVE-2026-135460, CVE-2026-135461
 
@@ -162,6 +166,7 @@ object Dependencies {
     "com.fasterxml.jackson.core" % "jackson-databind" % jacksonOverrideV,
     "com.squareup.okhttp3" % "okhttp" % okhttpOverrideV,
     "io.opentelemetry" % "opentelemetry-api" % opentelemetryOverrideV,
+    "org.apache.commons" % "commons-lang3" % commonsLang3OverrideV,
     "org.apache.httpcomponents.client5" % "httpclient5" % httpclient5OverrideV,
     "org.hdrhistogram" % "HdrHistogram" % hdrhistographOverrideV,
 //    "io.netty" % "netty-handler" % nettyOverrideV,
