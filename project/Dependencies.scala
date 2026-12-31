@@ -150,6 +150,9 @@ object Dependencies {
   /** Parent: [[cassandraClientV]] */
   val hdrhistographOverrideV = "2.2.2"
 
+  /** Parent: [[awsSdkV]] */
+  val httpclient5OverrideV = "5.6.6" // CVE-2026-135460, CVE-2026-135461
+
   // Parent: AWS SDK (awsSdkV). The AWS SDK is often slow to update its dependencies, and CVE reports for netty have
   // been frequent. So although this netty override is currently unnecessary, we'll keep it commented-out in the code.
 //  val nettyOverrideV = "4.1.135.Final"
@@ -159,6 +162,7 @@ object Dependencies {
     "com.fasterxml.jackson.core" % "jackson-databind" % jacksonOverrideV,
     "com.squareup.okhttp3" % "okhttp" % okhttpOverrideV,
     "io.opentelemetry" % "opentelemetry-api" % opentelemetryOverrideV,
+    "org.apache.httpcomponents.client5" % "httpclient5" % httpclient5OverrideV,
     "org.hdrhistogram" % "HdrHistogram" % hdrhistographOverrideV,
 //    "io.netty" % "netty-handler" % nettyOverrideV,
 //    "io.netty" % "netty-codec-http" % nettyOverrideV,
